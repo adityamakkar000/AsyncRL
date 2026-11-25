@@ -6150,7 +6150,7 @@ wheels = [
 [[package]]
 name = "stax"
 version = "0.1.0"
-source = { git = "https://github.com/adityamakkar000/stax.git?branch=aditya%2Ftp#1ddd65a11b395cde6dc6d9b5af5f9b1eb71cf060" }
+source = { git = "https://github.com/adityamakkar000/stax.git?branch=aditya%2Ftp#0f9fbef5dbf9a2a93d27da18a1c667c94b14bc7f" }
 dependencies = [
     { name = "etils", extra = ["epath"] },
     { name = "flax", version = "0.11.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },

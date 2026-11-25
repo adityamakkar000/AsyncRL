@@ -62,7 +62,7 @@ class Transformer(BaseModel):
             RematBlock,
             variable_axes={"params": 0},
             split_rngs={"params": True},
-            in_axes=(nn.broadcast, nn.broadcast, nn.broadcast, 0),
+            in_axes=(nn.broadcast, nn.broadcast, 0),
             length=self.n_layers,
             unroll=self.n_layers if kv_cache is not None else 1,
         )
