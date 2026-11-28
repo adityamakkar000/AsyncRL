@@ -25,7 +25,7 @@ from src.constants import RUN_PATH
 from src.data import DataWorker, EvalWorker, RLBatch
 from src.model import Model
 
-from .config import AsyncOptions, TrainerConfig
+from .config import AsyncOptions, LRConfig, TrainerConfig
 from .constants import EVAL_TIMEOUT, TIMEOUT
 from .loss import ValueLossFunction
 from .rdma_transfer import RDMATransferServer
@@ -90,14 +90,23 @@ class AsyncTrainerWorker(Worker):
             raise ValueError("grad_accumulation must be at least 1")
         if cfg.num_steps < 1:
             raise ValueError("num_steps must be at least 1")
-        if cfg.learning_rate_init < 0 or cfg.learning_rate_peak < 0 or cfg.learning_rate_end < 0:
-            raise ValueError("learning rates must be non-negative")
+        for name, lr_cfg in [
+            ("lr_config", cfg.lr_config),
+            ("critic lr_config", cfg.loss_config.critic_config.lr_config if self.has_value_head else None),
+        ]:
+            if lr_cfg is None:
+                continue
+            if min(lr_cfg.learning_rate_init, lr_cfg.learning_rate_peak, lr_cfg.learning_rate_end) < 0:
+                raise ValueError(f"{name}: learning rates must be non-negative")
+            if (
+                to_steps(lr_cfg.warmup_steps, cfg.num_steps) + to_steps(lr_cfg.decay_steps, cfg.num_steps)
+                > cfg.num_steps
+            ):
+                raise ValueError(f"{name}: warmup_steps and decay_steps must sum to at most num_steps")
         if cfg.optimizer not in ["adam", "adamw", "sgd"]:
             raise ValueError(f"Unsupported optimizer: {cfg.optimizer}")
         if cfg.grad_clip is not None and cfg.grad_clip <= 0:
             raise ValueError("grad_clip must be positive if set")
-        if to_steps(cfg.warmup_steps, cfg.num_steps) + to_steps(cfg.decay_steps, cfg.num_steps) > cfg.num_steps:
-            raise ValueError("warmup_steps and decay_steps must sum to at most num_steps")
         if cfg.train_batch_size % cfg.loss_config.group_size != 0:
             raise ValueError(
                 f"Batch size must be divisible by group size for proper batching in inference, got {cfg.train_batch_size} batch size and {cfg.loss_config.group_size} group size."
@@ -264,7 +273,7 @@ class AsyncTrainerWorker(Worker):
         )
 
         if self.value_tx is not None:
-            assert isinstance(self.loss_fn, ValueLossFunction), "critic_updates_per_step > 1 needs a value-based loss"
+            assert isinstance(self.loss_fn, ValueLossFunction), "critic updates_per_step > 1 needs a value-based loss"
             self.value_fn, _, value_shardings = stax.fn.get_steps_fn(
                 self.loss_fn.value_loss,
                 self.model,
@@ -364,13 +373,7 @@ class AsyncTrainerWorker(Worker):
 
     @partial(setup, component="optimizer")
     def _setup_optimizer(self):
-        lr_scheduler = optax.warmup_cosine_decay_schedule(
-            init_value=self.config.learning_rate_init,
-            peak_value=self.config.learning_rate_peak,
-            warmup_steps=to_steps(self.config.warmup_steps, self.config.num_steps),
-            decay_steps=to_steps(self.config.decay_steps, self.config.num_steps),
-            end_value=self.config.learning_rate_end,
-        )
+        lr_scheduler = self.make_lr_schedule(self.config.lr_config)
 
         match self.config.optimizer:
             case "adam":
@@ -388,10 +391,10 @@ class AsyncTrainerWorker(Worker):
         optimizer_args: dict = {"learning_rate": lr_scheduler, **self.config.optimizer_kwargs}
         tx = optax.inject_hyperparams(optimizer)(**optimizer_args)
 
-        if self.config.critic_learning_rate is not None:
-            scale = self.config.critic_learning_rate / self.config.learning_rate_peak
+        if self.has_value_head:
+            critic_lr_config = self.config.loss_config.critic_config.lr_config
             critic_tx = optax.inject_hyperparams(optimizer)(
-                **{**optimizer_args, "learning_rate": lambda step: lr_scheduler(step) * scale}
+                **{**optimizer_args, "learning_rate": self.make_lr_schedule(critic_lr_config)}
             )
 
             def label_params(params):
@@ -400,19 +403,30 @@ class AsyncTrainerWorker(Worker):
 
             tx = optax.multi_transform({"policy": tx, "critic": critic_tx}, label_params)
 
-        if self.config.critic_updates_per_step > 1:
-            assert self.config.critic_learning_rate is not None, (
-                "critic_updates_per_step > 1 needs critic_learning_rate so the value head has its own optimizer"
-            )
+        if self.config.loss_config.critic_config.updates_per_step > 1:
+            assert self.has_value_head, "critic updates_per_step > 1 needs model_args.apply_value_head=true"
             self.value_tx = optax.chain(
                 clip, optax.multi_transform({"policy": optax.set_to_zero(), "critic": critic_tx}, label_params)
             )
 
         self.tx = optax.chain(track_grad_norm(), clip, tx)
 
+    @property
+    def has_value_head(self) -> bool:
+        return self.config.model_config.model_args.get("apply_value_head", False)
+
+    def make_lr_schedule(self, lr_config: LRConfig) -> optax.Schedule:
+        return optax.warmup_cosine_decay_schedule(
+            init_value=lr_config.learning_rate_init,
+            peak_value=lr_config.learning_rate_peak,
+            warmup_steps=to_steps(lr_config.warmup_steps, self.config.num_steps),
+            decay_steps=to_steps(lr_config.decay_steps, self.config.num_steps),
+            end_value=lr_config.learning_rate_end,
+        )
+
     def current_lrs(self) -> dict[str, Array]:
         opt_state = self.opt_state[2]
-        if self.config.critic_learning_rate is None:
+        if not self.has_value_head:
             return {"train/lr": opt_state.hyperparams["learning_rate"]}
         inner = opt_state.inner_states
         return {
@@ -500,23 +514,17 @@ class AsyncTrainerWorker(Worker):
             "params": jax.tree.map(with_sharding, abstract_state["params"], self.params_sharding),
             "opt_state": jax.tree.map(with_sharding, abstract_state["opt_state"], self.opt_state_sharding),
         }
-        restored = None
-        if self.value_tx is not None:
+        if self.value_tx is not None:  # K > 1: the extra critic optimizer's state is saved too
             abstract_value_opt_state = jax.eval_shape(self.value_tx.init, abstract_state["params"])
-            value_target = jax.tree.map(with_sharding, abstract_value_opt_state, self.value_opt_state_sharding)
-            try:
-                restored = self.checkpointer.restore(state=target | {"value_opt_state": value_target})
-            except (KeyError, ValueError) as e:  # checkpoint from a run that started with critic_updates_per_step=1
-                logger.warning(f"No value_opt_state in checkpoint ({type(e).__name__}); starting it fresh")
-        if restored is None:
-            restored = self.checkpointer.restore(state=target)
+            target["value_opt_state"] = jax.tree.map(
+                with_sharding, abstract_value_opt_state, self.value_opt_state_sharding
+            )
+        restored = self.checkpointer.restore(state=target)
         state, metadata = restored["state"], restored["metadata"]
         self.params = state["params"]
         self.opt_state = state["opt_state"]
         if self.value_tx is not None:
-            self.value_opt_state = state.get("value_opt_state")
-            if self.value_opt_state is None:
-                self.value_opt_state = self.init_value_opt_state()
+            self.value_opt_state = state["value_opt_state"]
 
         self.key.key = jax.numpy.asarray(metadata["key"], dtype=jax.numpy.uint32)
         if self.worker_rank == 0:
@@ -637,7 +645,7 @@ class AsyncTrainerWorker(Worker):
             global_train_batch = self.global_train_batch(local_batch)
 
             value_metrics = {}
-            for _ in range(self.config.critic_updates_per_step - 1):
+            for _ in range(self.config.loss_config.critic_config.updates_per_step - 1):
                 value_out = self.value_fn(params, self.value_opt_state, global_train_batch)  # type: ignore
                 params, self.value_opt_state = value_out["params"], value_out["opt_state"]
                 value_metrics = value_out["metrics"]

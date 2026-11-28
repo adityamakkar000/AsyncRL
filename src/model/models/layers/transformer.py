@@ -92,7 +92,7 @@ class Transformer(BaseModel):
         x = act_constrain(x, ShardingSpec.TP_IN)
 
         if self.apply_value_head:
-            nn.Dense(features=1, use_bias=False, dtype=jnp.float32, name="value_head")(x)
+            nn.Dense(features=1, use_bias=False, dtype=jnp.float32, name="value_head", kernel_init=jax.nn.initializers.zeros)(x)
 
         if apply_lm_head:
             if self.tie_weights:

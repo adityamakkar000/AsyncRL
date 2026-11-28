@@ -69,12 +69,6 @@ class Model(HFModelBase):
         logger.info(jax.tree.map(lambda x: (x.shape, x.sharding.spec), out_state["params"]))
         out_state["params"] = self.load_from_hf(out_state["params"], self.config.hf_model_name)
 
-        if self.model.apply_value_head:
-            kernel = out_state["params"]["value_head"]["kernel"]
-            out_state["params"]["value_head"]["kernel"] = jax.device_put(
-                jnp.zeros(kernel.shape, dtype=kernel.dtype), kernel.sharding
-            )
-
         table = nn.tabulate(self.model, rngs=jax.random.PRNGKey(0), depth=1)
         logger.info(
             table(x=np.ones(abstract_x.shape, np.int32), sequence_lens=np.ones((batch,), np.int32), kv_cache=None)
@@ -142,12 +136,8 @@ class Model(HFModelBase):
         return step_number, restored.state["params"], restored.metadata  # type: ignore
 
     def load_from_hf(self, params: PyTree, model_name: str) -> PyTree:
-        value_head = params.get("value_head")
-        params = self.model.load_from_hf({k: v for k, v in params.items() if k != "value_head"}, model_name)
-        if value_head is not None:
-            params["value_head"] = value_head
-        return params
-
+        return self.model.load_from_hf(params, model_name)
+        
     def save_hf(self, path: str, params: PyTree) -> None:
         params = {k: v for k, v in params.items() if k != "value_head"}
         self.model.save_to_hf(path, params, self.config.hf_model_name)

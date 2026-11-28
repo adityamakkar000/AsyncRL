@@ -81,22 +81,19 @@ class ValueLossFunction(LossFunction):
         loss_config: LossConfig,
         gamma: float = 1.0,
         lam_policy: float = 1.0,
-        lam_value: float = 1.0,
         la_gae_alpha: float | None = None,
-        vf_coeff: float = 0.5,
-        bound_values: str = "none",
-        r_min: float = 0.0,
-        r_max: float = 1.0,
     ):
         super().__init__(loss_config)
         self.gamma = gamma
         self.lam_policy = lam_policy
-        self.lam_value = lam_value
         self.la_gae_alpha = la_gae_alpha
-        self.vf_coeff = vf_coeff
-        self.bound_values = bound_values
-        self.r_min = r_min
-        self.r_max = r_max
+
+        critic = loss_config.critic_config
+        self.lam_value = critic.lam
+        self.vf_coeff = critic.vf_coeff
+        self.bound_values = critic.bound
+        self.r_min = critic.r_min
+        self.r_max = critic.r_max
 
     @abc.abstractmethod
     def policy_objective(
@@ -134,8 +131,7 @@ class ValueLossFunction(LossFunction):
     def value_loss(
         self, model: Model, params: PyTree, batch: RLBatch, teacher_params=None, train: bool = True
     ) -> tuple[Array, PyTree]:
-        """Critic-only loss for the extra value updates (critic_updates_per_step - 1 per batch).
-        Same bound, target and mask as the value term in __call__; no vf_coeff (only the value head trains here)."""
+        """Critic-only loss for the extra value updates (critic_config.updates_per_step - 1 per batch)."""
         values = self.transform_values(model.get_values(params, batch.tokens, batch.seq_lens))
         batch = batch.replace(  # type: ignore
             tokens=batch.tokens[:, 1:],
