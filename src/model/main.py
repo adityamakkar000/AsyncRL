@@ -193,7 +193,6 @@ class Model(HFModelBase):
     def get_values(self, params: PyTree, tokens: Array, seq_lens: Array) -> Array:
         """
         Value estimates with the backbone detached, so gradients only reach the value head.
-        Skips the lm head, so it is much cheaper than get_logprobs_and_values.
         Args:
             params: Model parameters.
             tokens: Input tokens of shape (B, T).
