@@ -108,10 +108,14 @@ class AsyncTrainerWorker(Worker):
                 )
 
         assert self.model is not None, "Model must be set up before validating the config."
-        tp, cp = cfg.sharding_config.tp_group_size, cfg.sharding_config.cp_group_size
+        tp = cfg.sharding_config.tp_group_size
+        ulysses = cfg.sharding_config.cp_ulysses_group_size
+        cp = ulysses * cfg.sharding_config.cp_ring_group_size
         max_seq_len = cfg.inference_config.max_seq_len
-        if self.model.num_kv_heads % (cp * tp) != 0:
-            raise ValueError(f"cp * tp must divide num_kv_heads, got {cp=}, {tp=} and {self.model.num_kv_heads}")
+        if self.model.num_kv_heads % (ulysses * tp) != 0:
+            raise ValueError(
+                f"ulysses * tp must divide num_kv_heads, got {ulysses=}, {tp=} and {self.model.num_kv_heads}"
+            )
         if self.model.sequence_len % (cp * tp) != 0:
             raise ValueError(f"cp * tp must divide model sequence_len, got {cp=}, {tp=} and {self.model.sequence_len}")
         if max_seq_len % (cp * tp) != 0:
@@ -234,13 +238,14 @@ class AsyncTrainerWorker(Worker):
                 mesh_config=stax.MeshConfig(
                     dp=self.config.sharding_config.dp_group_size,
                     fsdp=self.config.sharding_config.fsdp_group_size,
-                    cp_ulysses=self.config.sharding_config.cp_group_size,
+                    cp_ring=self.config.sharding_config.cp_ring_group_size,
+                    cp_ulysses=self.config.sharding_config.cp_ulysses_group_size,
                     tp=self.config.sharding_config.tp_group_size,
                 ),
                 opt_state_offload=self.config.sharding_config.opt_state_offload,
                 min_bytes_for_fsdp=self.config.sharding_config.min_bytes_for_fsdp,
-                data_shard_dim=self.config.sharding_config.data_shard_dim,
-                cp_shard_dim=self.config.sharding_config.cp_shard_dim,
+                data_shard_dim=0,
+                cp_shard_dim=1,
                 weight_shard_fn=self.model.weight_shard_fn,
             ),
             # only use devices on the train worker's mesh
