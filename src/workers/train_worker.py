@@ -17,12 +17,13 @@ from jaxtyping import Array, PyTree
 from omegaconf import OmegaConf
 from stax import staxLogger as logger
 from stax import sync_over_mesh
+from stax.sharding import DataSharding
 from stax.utils import metrics_all_reduce
 from stax.writer import TableMetrics
 
 from src.constants import RUN_PATH
 from src.data import DataWorker, EvalWorker, RLBatch
-from src.model import Model, make_weight_shard_fn
+from src.model import Model
 
 from .config import AsyncOptions, TrainerConfig
 from .constants import EVAL_TIMEOUT, TIMEOUT
@@ -57,14 +58,13 @@ class AsyncTrainerWorker(Worker):
         """
         self.config = config
         self.async_options = async_options
-        self.validate_config()
-
         self.log_info(f"Setting up {self.config.experiment_name}")
         self.log_info(f"runtime={stax.get_rank()}, distributed={dist.global_state.process_id}")
 
         with stax.Tracker(timer=True) as tracker:
             self._init_state()
             self._setup_model()
+            self.validate_config()
             self._setup_optimizer()
             self._setup_checkpointer()
             self._setup_functions()
@@ -107,6 +107,24 @@ class AsyncTrainerWorker(Worker):
                 raise ValueError(
                     f"Fused chunk size {cfg.model_config.fused_chunk_size} must evenly divide B * T {flat_tokens}."
                 )
+
+        assert self.model is not None, "Model must be set up before validating the config."
+        tp = cfg.sharding_config.tp_group_size
+        ulysses = cfg.sharding_config.cp_ulysses_group_size
+        cp = ulysses * cfg.sharding_config.cp_ring_group_size
+        max_seq_len = cfg.inference_config.max_seq_len
+        if self.model.num_kv_heads % (ulysses * tp) != 0:
+            raise ValueError(
+                f"ulysses * tp must divide num_kv_heads, got {ulysses=}, {tp=} and {self.model.num_kv_heads}"
+            )
+        if self.model.sequence_len % (cp * tp) != 0:
+            raise ValueError(f"cp * tp must divide model sequence_len, got {cp=}, {tp=} and {self.model.sequence_len}")
+        if max_seq_len % (cp * tp) != 0:
+            raise ValueError(f"cp * tp must divide inference max_seq_len, got {cp=}, {tp=} and {max_seq_len}")
+        if self.model.ff_dim % tp != 0:
+            raise ValueError(f"tp must divide ff_dim, got {tp=} and {self.model.ff_dim}")
+        if self.model.num_vocab % tp != 0:
+            raise ValueError(f"tp must divide num_vocab, got {tp=} and {self.model.num_vocab}")
 
         n_hosts = jax.process_count()
         train_batch_size = cfg.train_batch_size
@@ -221,13 +239,14 @@ class AsyncTrainerWorker(Worker):
                 mesh_config=stax.MeshConfig(
                     dp=self.config.sharding_config.dp_group_size,
                     fsdp=self.config.sharding_config.fsdp_group_size,
-                    cp_ulysses=self.config.sharding_config.cp_group_size,
+                    cp_ring=self.config.sharding_config.cp_ring_group_size,
+                    cp_ulysses=self.config.sharding_config.cp_ulysses_group_size,
+                    tp=self.config.sharding_config.tp_group_size,
                 ),
                 opt_state_offload=self.config.sharding_config.opt_state_offload,
                 min_bytes_for_fsdp=self.config.sharding_config.min_bytes_for_fsdp,
-                data_shard_dim=self.config.sharding_config.data_shard_dim,
-                cp_shard_dim=self.config.sharding_config.cp_shard_dim,
-                weight_shard_fn=make_weight_shard_fn(self.config.sharding_config.weight_shard_dim),
+                data_shard=DataSharding(dp=0, cp=1),
+                weight_shard_fn=self.model.weight_shard_fn,
             ),
             # only use devices on the train worker's mesh
             devices=self.async_options.train_mesh.devices.reshape(-1),

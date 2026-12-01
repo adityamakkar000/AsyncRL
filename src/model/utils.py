@@ -2,7 +2,6 @@ import glob
 import os
 import re
 import shutil
-from collections.abc import Callable
 from functools import partial
 
 import jax
@@ -10,34 +9,12 @@ import jax.numpy as jnp
 import numpy as np
 import torch
 from huggingface_hub import snapshot_download
-from jax.sharding import PartitionSpec as P
 from jax.tree_util import DictKey
 from jaxtyping import Array, PyTree
 from safetensors import safe_open
 from safetensors.torch import save_file
-from stax.sharding.main import AXIS_NAMES_ENUM
 
 from src.constants import HF_CHECKPOINT_PATH
-
-DP = AXIS_NAMES_ENUM.DP.value
-FSDP = AXIS_NAMES_ENUM.FSDP.value
-CP_ULYSSES = AXIS_NAMES_ENUM.CP_ULYSSES.value
-
-ACT_SPEC = P((DP, FSDP), CP_ULYSSES, None)
-QKV_SPEC = P((DP, FSDP), CP_ULYSSES, None, None)
-OUT_SPEC = P((DP, FSDP), None, CP_ULYSSES, None)
-
-
-def has_mesh() -> bool:
-    return not jax.sharding.get_abstract_mesh().empty
-
-
-def mesh_size() -> int:
-    return jax.sharding.get_abstract_mesh().size if has_mesh() else 1
-
-
-def act_constrain(x: PyTree[Array], shard: bool = True, spec: P = ACT_SPEC) -> PyTree[Array]:
-    return jax.lax.with_sharding_constraint(x, spec) if shard and has_mesh() else x
 
 
 def quantize(x: Array) -> tuple[Array, Array]:
@@ -222,18 +199,7 @@ def save_to_hf(dir_path: str, params: PyTree, hf_model_name: str, reverse_hf_map
     save_file(new_tensors, f"{dir_path}/model.safetensors")
 
 
-def make_weight_shard_fn(weight_shard_dim: int = 0) -> Callable[[str, Array], int | None]:
-    def weight_shard_fn(path: str, param: Array) -> int | None:
-        if param.ndim < 2:
-            return None
-        if re.search(r"\['Block'\]", path):
-            return weight_shard_dim + 1 if param.ndim >= 3 else None
-        return weight_shard_dim
-
-    return weight_shard_fn
-
-
-def get_lm_head_weights(params: PyTree, tie_weights: bool) -> Array:
-    if tie_weights:
-        return jnp.transpose(params["token_emb"]["embedding"])
-    return params["Dense_0"]["kernel"]
+def get_lm_head_weights(params: PyTree) -> Array:
+    if "Lm_Head" in params:
+        return params["Lm_Head"]["kernel"]
+    return jnp.transpose(params["token_emb"]["embedding"])

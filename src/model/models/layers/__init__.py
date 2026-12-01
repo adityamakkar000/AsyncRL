@@ -1,8 +1,9 @@
 from .attention import GroupedQueryAttention, flash_attention, flash_attention_naive
 from .block import Block, RematBlock
+from .embedding import embedding_lookup
 from .mlp import FeedForward
 from .norm import RMSNorm
-from .rope import RopeCorrection, apply_rope, gather_rope, no_correction, rope_tables
+from .rope import RopeCorrection, apply_rope, get_rope_matrix, no_correction
 from .transformer import Transformer
 
 __all__ = [
@@ -14,9 +15,9 @@ __all__ = [
     "RopeCorrection",
     "Transformer",
     "apply_rope",
+    "embedding_lookup",
     "flash_attention",
     "flash_attention_naive",
-    "gather_rope",
+    "get_rope_matrix",
     "no_correction",
-    "rope_tables",
 ]

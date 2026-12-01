@@ -1,12 +1,11 @@
-import einops
 import jax
 import jax.numpy as jnp
+from einops import rearrange
 from flax import linen as nn
-from jax.sharding import PartitionSpec as P
 from jaxtyping import Array
 
 from ...config import AttentionMask, KVCache, RopeMatrix
-from ...utils import DP, FSDP, OUT_SPEC, QKV_SPEC, act_constrain, has_mesh
+from ...sharding import ShardingSpec, act_constrain, is_train_mesh
 from ..kernels import SegmentIds, decode_ragged_attention, gqa_flash_attention
 from .norm import RMSNorm
 from .rope import apply_rope
@@ -19,11 +18,13 @@ def flash_attention_naive(q: Array, k: Array, v: Array, masks: AttentionMask, sm
 
 def flash_attention(q: Array, k: Array, v: Array, masks: AttentionMask, sm_scale: float) -> Array:
     fa = flash_attention_naive
-    if has_mesh():
+    if is_train_mesh():
+        qkv_spec = ShardingSpec.QKV.pspec
+        batch_spec = ShardingSpec.BATCH.pspec
         fa = jax.shard_map(
             flash_attention_naive,
-            in_specs=(QKV_SPEC, QKV_SPEC, QKV_SPEC, P((DP, FSDP), None), None),
-            out_specs=QKV_SPEC,
+            in_specs=(qkv_spec, qkv_spec, qkv_spec, batch_spec, None),
+            out_specs=qkv_spec,
             check_vma=False,
         )
 
@@ -50,10 +51,14 @@ class GroupedQueryAttention(nn.Module):
         assert self.n_heads % self.n_kv_heads == 0, "Number of heads must be divisible by number of kv heads"
         assert self.model_dim % self.n_heads == 0, "Model dim must be divisible by number of heads"
 
+        x = act_constrain(x, ShardingSpec.TP_IN)
+
         q = nn.Dense(features=self.n_heads * self.head_dim, use_bias=False, dtype=self.activation_dtype)(x)
         k = nn.Dense(features=self.n_kv_heads * self.head_dim, use_bias=False, dtype=self.activation_dtype)(x)
         v = nn.Dense(features=self.n_kv_heads * self.head_dim, use_bias=False, dtype=self.activation_dtype)(x)
-        q, k, v = jax.tree.map(lambda t: einops.rearrange(t, "b t (h d) -> b h t d", d=self.head_dim), (q, k, v))
+
+        q, k, v = jax.tree.map(lambda t: rearrange(t, "b t (h d) -> b h t d", d=self.head_dim), (q, k, v))
+        q, k, v = act_constrain((q, k, v), ShardingSpec.QKV)
 
         if self.qk_norm:
             q = RMSNorm(activation_dtype=self.activation_dtype, eps=self.rms_eps)(q)
@@ -67,18 +72,20 @@ class GroupedQueryAttention(nn.Module):
         out_cache = None
 
         if train:
-            q, k, v = act_constrain((q, k, v), spec=QKV_SPEC)
             out: Array = flash_attention(q, k, v, masks, sm_scale)
-            out = act_constrain(out, spec=OUT_SPEC)
-        elif T >= 128:
-            out = flash_attention_naive(q, k, v, masks, sm_scale)
-            layer, cache = kv_cache
-            out_cache = cache.prefill(layer, k, v)
         else:
-            assert T == 1, f"gqa should only be called by decode got {T} shape, full shape{x.shape}"
-            out, out_cache = decode_ragged_attention(q, k, v, kv_cache, sm_scale=sm_scale)
+            if T >= 128:
+                out = flash_attention_naive(q, k, v, masks, sm_scale)
+                layer, cache = kv_cache
+                out_cache = cache.prefill(layer, k, v)
+            else:
+                assert T == 1, f"gqa should only be called by decode got {T} shape, full shape{x.shape}"
+                out, out_cache = decode_ragged_attention(q, k, v, kv_cache, sm_scale=sm_scale)
 
-        out = einops.rearrange(out, "b h t d -> b t (h d)").astype(self.activation_dtype)
+        out = act_constrain(out, spec=ShardingSpec.OUT)
+        out = rearrange(out, "b h t d -> b t (h d)").astype(self.activation_dtype)
+        out = act_constrain(out, ShardingSpec.TP_UP)
         out = nn.Dense(features=self.model_dim, use_bias=False, dtype=self.activation_dtype)(out)
+        out = act_constrain(out, ShardingSpec.ACT)
 
         return out, out_cache

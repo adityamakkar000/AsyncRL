@@ -3,10 +3,12 @@ import jax.numpy as jnp
 from flax import linen as nn
 from jaxtyping import Array
 
-from ...config import AttentionMask, BaseModel, KVCache, RopeMatrix
+from ...config import AttentionMask, BaseModel, KVCache
+from ...sharding import ShardingSpec, act_constrain
 from .block import RematBlock
+from .embedding import embedding_lookup
 from .norm import RMSNorm
-from .rope import RopeCorrection, gather_rope, no_correction, rope_tables
+from .rope import RopeCorrection, get_rope_matrix, no_correction
 
 
 class Transformer(BaseModel):
@@ -34,6 +36,7 @@ class Transformer(BaseModel):
         apply_lm_head: bool = True,
     ) -> tuple[Array, KVCache | None]:
         B, T = x.shape
+        x = act_constrain(x, ShardingSpec.TOKEN)
 
         embed_layer = nn.Embed(
             num_embeddings=self.vocab_size,
@@ -41,31 +44,33 @@ class Transformer(BaseModel):
             dtype=jnp.float32,
             name="token_emb",
         )
-        x = embed_layer(x)
+        x = embedding_lookup(embed_layer.embedding, x)
 
         t_start = kv_cache.length if kv_cache else jnp.zeros((B,), dtype=jnp.int32)
 
         pos = jnp.arange(T)[None, :]
         shifted_pos = pos + t_start[:, None]
+
         masks = AttentionMask(
             q_segment_ids=shifted_pos < sequence_lens[:, None],
             k_segment_ids=pos < sequence_lens[:, None],
         )
+        masks = act_constrain(masks, ShardingSpec.BATCH)
 
-        sin_table, cos_table = rope_tables(
-            self.sequence_len, self.head_dim, self.rope_base, self.rope_correction, dtype=self.activation_dtype
+        rope_matrix = get_rope_matrix(
+            shifted_pos, self.head_dim, self.rope_base, self.rope_correction, dtype=self.activation_dtype
         )
-        sin, cos = gather_rope(sin_table, cos_table, shifted_pos)
-        rope_matrix = RopeMatrix(sin=sin, cos=cos)
+        rope_matrix = act_constrain(rope_matrix, ShardingSpec.ROPE)
 
         ScanBlock = nn.scan(
             RematBlock,
             variable_axes={"params": 0},
             split_rngs={"params": True},
-            in_axes=(nn.broadcast, nn.broadcast, nn.broadcast, 0),
+            in_axes=(nn.broadcast, nn.broadcast, 0),
             length=self.n_layers,
             unroll=self.n_layers if kv_cache is not None else 1,
         )
+
         (x, out_cache), _ = ScanBlock(
             model_dim=self.model_dim,
             d_ff=self.d_ff,
@@ -76,19 +81,21 @@ class Transformer(BaseModel):
             qk_norm=self.qk_norm,
             rms_eps=self.rms_eps,
             name="Block",
-        )((x, kv_cache), sequence_lens, masks, rope_matrix, jnp.arange(self.n_layers, dtype=jnp.int32))
+        )((x, kv_cache), masks, rope_matrix, jnp.arange(self.n_layers, dtype=jnp.int32))
 
         if out_cache is not None:
             assert kv_cache is not None
             out_cache = out_cache.replace(length=kv_cache.length + 1 if T == 1 else sequence_lens)
 
         x = RMSNorm(activation_dtype=self.activation_dtype, eps=self.rms_eps)(x)
+        x = act_constrain(x, ShardingSpec.TP_IN)
 
         if apply_lm_head:
             if self.tie_weights:
                 x = embed_layer.attend(x)
             else:
-                x = nn.Dense(features=self.vocab_size, use_bias=False, dtype=jnp.float32)(x)
+                x = nn.Dense(features=self.vocab_size, use_bias=False, dtype=jnp.float32, name="Lm_Head")(x)
+            x = act_constrain(x, ShardingSpec.TP_UP)
 
         return x.astype(jnp.float32), out_cache
 
@@ -99,3 +106,15 @@ class Transformer(BaseModel):
     @property
     def kv_shape(self):
         return (self.n_layers, self.n_kv_heads, self.head_dim)
+
+    @property
+    def num_vocab(self) -> int:
+        return self.vocab_size
+
+    @property
+    def ff_dim(self) -> int:
+        return self.d_ff
+
+    @property
+    def num_kv_heads(self) -> int:
+        return self.n_kv_heads
