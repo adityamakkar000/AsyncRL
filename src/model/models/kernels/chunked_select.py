@@ -81,13 +81,13 @@ def _bwd(chunk_size: int, residuals: Residuals, dy: Array) -> tuple[Array, Array
         dh_chunk = act_constrain(dh_chunk, ShardingSpec.FLAT)
 
         dW = dW + hidden_chunk.T @ dz  # D x V
-        dW = act_constrain(dW, ShardingSpec.COLUMN_PARALLEL)
+        dW = act_constrain(dW, ShardingSpec.CHUNK_GRAD)
 
         return dW, dh_chunk
 
     dW, chunked_dh = jax.lax.scan(
         body,
-        act_constrain(jnp.zeros_like(W_gather, dtype=jnp.float32), ShardingSpec.COLUMN_PARALLEL),
+        act_constrain(jnp.zeros_like(W_gather, dtype=jnp.float32), ShardingSpec.CHUNK_GRAD),
         (chunked_hidden_inputs, chunked_targets, chunked_dy),
     )
 

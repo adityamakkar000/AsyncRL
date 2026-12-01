@@ -34,6 +34,7 @@ class ShardingSpec(StrEnum):
     ROW_PARALLEL = auto()
     CHUNK_BATCH = auto()
     CHUNK_ACT = auto()
+    CHUNK_GRAD = auto()
     FLAT = auto()
 
     @property
@@ -56,6 +57,7 @@ TRAIN_SPECS: dict[ShardingSpec, P] = {
     ShardingSpec.ROW_PARALLEL: P(AXIS_NAMES.TP, None),
     ShardingSpec.CHUNK_BATCH: P(None, (*BATCH_AXES, *CONTEXT_AXES)),
     ShardingSpec.CHUNK_ACT: P((*BATCH_AXES, *CONTEXT_AXES), AXIS_NAMES.TP),
+    ShardingSpec.CHUNK_GRAD: P(AXIS_NAMES.FSDP, AXIS_NAMES.TP),
     ShardingSpec.FLAT: P((*BATCH_AXES, *CONTEXT_AXES)),
 }
 
