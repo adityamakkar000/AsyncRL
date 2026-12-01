@@ -1,8 +1,9 @@
 from collections.abc import Callable
 
-import jax
 import jax.numpy as jnp
 from jaxtyping import Array
+
+from ...config import RopeMatrix
 
 RopeCorrection = Callable[[Array], Array]
 
@@ -11,21 +12,17 @@ def no_correction(freq: Array) -> Array:
     return freq
 
 
-def rope_tables(
-    sequence_len: int,
+def get_rope_matrix(
+    pos: Array,
     head_dim: int,
     rope_base: int,
     correction: RopeCorrection = no_correction,
     dtype: jnp.dtype = jnp.float32,
-) -> tuple[Array, Array]:
-    pos = jnp.arange(0, head_dim, 2, dtype=jnp.float32) / head_dim
-    theta = correction(1.0 / (rope_base**pos))
-    inp = jnp.einsum("t,k->tk", jnp.arange(sequence_len), theta, precision=jax.lax.Precision.HIGHEST)
-    return jnp.sin(inp).astype(dtype), jnp.cos(inp).astype(dtype)
-
-
-def gather_rope(sin: Array, cos: Array, index_map: Array) -> tuple[Array, Array]:
-    return sin[index_map][:, None, :, :], cos[index_map][:, None, :, :]
+) -> RopeMatrix:
+    freq = jnp.arange(0, head_dim, 2, dtype=jnp.float32) / head_dim
+    theta = correction(1.0 / (rope_base**freq))
+    inp = pos.astype(jnp.float32)[:, None, :, None] * theta
+    return RopeMatrix(jnp.sin(inp).astype(dtype), jnp.cos(inp).astype(dtype))
 
 
 def apply_rope(x: Array, sin: Array, cos: Array) -> Array:

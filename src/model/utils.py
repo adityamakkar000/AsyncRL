@@ -9,37 +9,12 @@ import jax.numpy as jnp
 import numpy as np
 import torch
 from huggingface_hub import snapshot_download
-from jax.sharding import PartitionSpec as P
 from jax.tree_util import DictKey
 from jaxtyping import Array, PyTree
 from safetensors import safe_open
 from safetensors.torch import save_file
-from stax.sharding import AXIS_NAMES
 
 from src.constants import HF_CHECKPOINT_PATH
-
-BATCH_AXES = AXIS_NAMES.data_parallel_mesh()
-CONTEXT_AXES = AXIS_NAMES.context_parallel_mesh()
-
-ACT_SPEC = P(BATCH_AXES, (*CONTEXT_AXES, AXIS_NAMES.TP), None)
-
-TP_IN_SPEC = P(BATCH_AXES, CONTEXT_AXES, None)
-TP_UP_SPEC = P(BATCH_AXES, CONTEXT_AXES, AXIS_NAMES.TP)
-
-QKV_SPEC = P(BATCH_AXES, (AXIS_NAMES.CP_ULYSSES, AXIS_NAMES.TP), AXIS_NAMES.CP_RING, None)
-OUT_SPEC = P(BATCH_AXES, AXIS_NAMES.TP, CONTEXT_AXES, None)
-
-
-def has_mesh() -> bool:
-    return not jax.sharding.get_abstract_mesh().empty
-
-
-def mesh_size() -> int:
-    return jax.sharding.get_abstract_mesh().size if has_mesh() else 1
-
-
-def act_constrain(x: PyTree[Array], shard: bool = True, spec: P = ACT_SPEC) -> PyTree[Array]:
-    return jax.lax.with_sharding_constraint(x, spec) if shard and has_mesh() else x
 
 
 def quantize(x: Array) -> tuple[Array, Array]:
@@ -224,7 +199,7 @@ def save_to_hf(dir_path: str, params: PyTree, hf_model_name: str, reverse_hf_map
     save_file(new_tensors, f"{dir_path}/model.safetensors")
 
 
-def get_lm_head_weights(params: PyTree, tie_weights: bool) -> Array:
-    if tie_weights:
-        return jnp.transpose(params["token_emb"]["embedding"])
-    return params["Dense_0"]["kernel"]
+def get_lm_head_weights(params: PyTree) -> Array:
+    if "Lm_Head" in params:
+        return params["Lm_Head"]["kernel"]
+    return jnp.transpose(params["token_emb"]["embedding"])

@@ -57,14 +57,13 @@ class AsyncTrainerWorker(Worker):
         """
         self.config = config
         self.async_options = async_options
-        self.validate_config()
-
         self.log_info(f"Setting up {self.config.experiment_name}")
         self.log_info(f"runtime={stax.get_rank()}, distributed={dist.global_state.process_id}")
 
         with stax.Tracker(timer=True) as tracker:
             self._init_state()
             self._setup_model()
+            self.validate_config()
             self._setup_optimizer()
             self._setup_checkpointer()
             self._setup_functions()
@@ -107,6 +106,20 @@ class AsyncTrainerWorker(Worker):
                 raise ValueError(
                     f"Fused chunk size {cfg.model_config.fused_chunk_size} must evenly divide B * T {flat_tokens}."
                 )
+
+        assert self.model is not None, "Model must be set up before validating the config."
+        tp, cp = cfg.sharding_config.tp_group_size, cfg.sharding_config.cp_group_size
+        max_seq_len = cfg.inference_config.max_seq_len
+        if self.model.num_kv_heads % (cp * tp) != 0:
+            raise ValueError(f"cp * tp must divide num_kv_heads, got {cp=}, {tp=} and {self.model.num_kv_heads}")
+        if self.model.sequence_len % (cp * tp) != 0:
+            raise ValueError(f"cp * tp must divide model sequence_len, got {cp=}, {tp=} and {self.model.sequence_len}")
+        if max_seq_len % (cp * tp) != 0:
+            raise ValueError(f"cp * tp must divide inference max_seq_len, got {cp=}, {tp=} and {max_seq_len}")
+        if self.model.ff_dim % tp != 0:
+            raise ValueError(f"tp must divide ff_dim, got {tp=} and {self.model.ff_dim}")
+        if self.model.num_vocab % tp != 0:
+            raise ValueError(f"tp must divide num_vocab, got {tp=} and {self.model.num_vocab}")
 
         n_hosts = jax.process_count()
         train_batch_size = cfg.train_batch_size

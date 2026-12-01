@@ -3,7 +3,7 @@ from flax import linen as nn
 from jaxtyping import Array
 
 from ...config import AttentionMask, KVCache, RopeMatrix
-from ...utils import act_constrain
+from ...sharding import ShardingSpec, act_constrain
 from .attention import GroupedQueryAttention
 from .mlp import FeedForward
 from .norm import RMSNorm
@@ -28,9 +28,8 @@ class Block(nn.Module):
         layer: Array,
     ):
         x, layer_cache = carry
-        shard = layer_cache is None
+        x = act_constrain(x, ShardingSpec.ACT)
 
-        x = act_constrain(x, shard)
         h = RMSNorm(activation_dtype=self.activation_dtype, eps=self.rms_eps)(x)
         h, out_layer_cache = GroupedQueryAttention(
             model_dim=self.model_dim,
@@ -41,12 +40,15 @@ class Block(nn.Module):
             qk_norm=self.qk_norm,
             rms_eps=self.rms_eps,
         )(h, masks, rope_matrix, None if layer_cache is None else (layer, layer_cache))
-        x = act_constrain(x + h, shard)
+
+        x = act_constrain(x + h, ShardingSpec.ACT)
 
         h = RMSNorm(activation_dtype=self.activation_dtype, eps=self.rms_eps)(x)
-        x = x + FeedForward(model_dim=self.model_dim, d_ff=self.d_ff, activation_dtype=self.activation_dtype)(h, shard)
+        h = FeedForward(model_dim=self.model_dim, d_ff=self.d_ff, activation_dtype=self.activation_dtype)(h)
 
-        return (act_constrain(x, shard), out_layer_cache), None
+        x = act_constrain(x + h, ShardingSpec.ACT)
+
+        return (x, out_layer_cache), None
 
 
 RematBlock = nn.remat(Block)

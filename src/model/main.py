@@ -20,7 +20,8 @@ from transformers.tokenization_utils_base import PreTrainedTokenizerBase
 
 from .config import BaseModel, Int8Array, KVCache, ModelConfig
 from .models.kernels import fused_linear_selection
-from .utils import convert_dtype, get_lm_head_weights, mesh_size
+from .sharding import mesh_size
+from .utils import convert_dtype, get_lm_head_weights
 
 shardingType = PyTree[Sharding] | None
 
@@ -214,7 +215,7 @@ class Model(HFModelBase):
             params, x=x, sequence_lens=sequence_lens, kv_cache=kv_cache, apply_lm_head=False
         )  # B, T, D
         D = hidden_output.shape[-1]
-        weights = get_lm_head_weights(params["params"], self.model.tie_weights)  # D, V
+        weights = get_lm_head_weights(params["params"])  # D, V
 
         flat_hidden = hidden_output.reshape(B * T, D)
         flat_targets = jnp.roll(tokens, -1, axis=-1).reshape(B * T)
@@ -247,6 +248,18 @@ class Model(HFModelBase):
     @property
     def sequence_len(self) -> int:
         return self.model.seq_len
+
+    @property
+    def num_vocab(self) -> int:
+        return self.model.num_vocab
+
+    @property
+    def ff_dim(self) -> int:
+        return self.model.ff_dim
+
+    @property
+    def num_kv_heads(self) -> int:
+        return self.model.num_kv_heads
 
     @property
     def activation_dtype(self):

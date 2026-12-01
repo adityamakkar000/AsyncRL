@@ -42,7 +42,7 @@ class RDMATransferServer:
 
     def get_zero_sharding(self, mesh: jax.sharding.Mesh) -> jax.NamedSharding:
         devices = np.array(mesh.devices).reshape(-1)
-        mesh = create_mesh(devices)
+        mesh = jax.sharding.Mesh(devices, ("devices",), axis_types=(EXPLICIT,))
         return get_default_sharding(mesh)
 
     def transfer(self, tree: PyTree, init_mesh: jax.sharding.Mesh | None = None) -> PyTree:

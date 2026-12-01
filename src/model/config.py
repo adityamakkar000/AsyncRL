@@ -109,6 +109,21 @@ class BaseModel(abc.ABC, nn.Module):
 
     @property
     @abc.abstractmethod
+    def num_vocab(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def ff_dim(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def num_kv_heads(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
     def hf_mapping(self):
         pass
 
@@ -144,19 +159,19 @@ class BaseModel(abc.ABC, nn.Module):
         n_layers = jax.tree.leaves(stacked)[0].shape[0]
         for i in range(n_layers):
             params[f"Block_{i}"] = jax.tree.map(lambda p, i=i: p[i], stacked)
-
         save_to_hf(path, params, model_name, self.reverse_hf_mapping)
 
     @staticmethod
     def weight_shard_fn(path: str, param: Array) -> ModelSharding:
         if param.ndim < 2:
-            return ModelSharding()
+            return ModelSharding(None, None)
         if re.search(r"\['Block'\]", path):
             if param.ndim < 3:
-                return ModelSharding()
-
+                return ModelSharding(None, None)
             row_parallel = re.search(r"\['(GroupedQueryAttention_0'\]\['Dense_3|FeedForward_0'\]\['Dense_2)'\]", path)
             return ModelSharding(fsdp=2, tp=1) if row_parallel else ModelSharding(fsdp=1, tp=2)
+        if re.search(r"\['token_emb'\]", path):
+            return ModelSharding(fsdp=1, tp=0)
         return ModelSharding(fsdp=0, tp=1)
 
     @abc.abstractmethod

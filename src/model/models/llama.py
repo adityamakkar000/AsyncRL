@@ -47,7 +47,7 @@ class Llama3(Transformer):
             r"model\.layers\.([0-9]+)\.post_attention_layernorm\.weight": r"Block_\1/RMSNorm_1.gamma",
             # final rms
             r"model\.norm\.weight": "RMSNorm_0.gamma",
-            r"lm_head\.weight": "Dense_0.kernel",
+            r"lm_head\.weight": "Lm_Head.kernel",
         }
 
     @property
@@ -68,5 +68,5 @@ class Llama3(Transformer):
             r"Block_([0-9]+)/FeedForward_0/Dense_2\.kernel": r"model.layers.\1.mlp.down_proj.weight",
             # final rms
             r"RMSNorm_0\.gamma": r"model.norm.weight",
-            r"Dense_0\.kernel": r"lm_head.weight",
+            r"Lm_Head\.kernel": r"lm_head.weight",
         }
