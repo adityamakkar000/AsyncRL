@@ -17,6 +17,7 @@ from jaxtyping import Array, PyTree
 from omegaconf import OmegaConf
 from stax import staxLogger as logger
 from stax import sync_over_mesh
+from stax.sharding import DataSharding
 from stax.utils import metrics_all_reduce
 from stax.writer import TableMetrics
 
@@ -244,8 +245,7 @@ class AsyncTrainerWorker(Worker):
                 ),
                 opt_state_offload=self.config.sharding_config.opt_state_offload,
                 min_bytes_for_fsdp=self.config.sharding_config.min_bytes_for_fsdp,
-                data_shard_dim=0,
-                cp_shard_dim=1,
+                data_shard=DataSharding(dp=0, cp=1),
                 weight_shard_fn=self.model.weight_shard_fn,
             ),
             # only use devices on the train worker's mesh
