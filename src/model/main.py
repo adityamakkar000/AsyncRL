@@ -137,8 +137,9 @@ class Model(HFModelBase):
 
     def load_from_hf(self, params: PyTree, model_name: str) -> PyTree:
         return self.model.load_from_hf(params, model_name)
-
+        
     def save_hf(self, path: str, params: PyTree) -> None:
+        params = {k: v for k, v in params.items() if k != "value_head"}
         self.model.save_to_hf(path, params, self.config.hf_model_name)
 
     def __call__(
@@ -188,6 +189,63 @@ class Model(HFModelBase):
             x_logprobs = jnp.take_along_axis(x_logprobs, target_tokens[..., None], axis=-1)[..., 0]
 
         return x_logprobs
+
+    def get_values(self, params: PyTree, tokens: Array, seq_lens: Array) -> Array:
+        """
+        Value estimates with the backbone detached, so gradients only reach the value head.
+        Args:
+            params: Model parameters.
+            tokens: Input tokens of shape (B, T).
+            seq_lens: Sequence lengths of shape (B,).
+        Returns:
+            values: Value estimates of shape (B, T - 1), aligned with get_logprobs_and_values.
+        """
+        if not self.model.apply_value_head:
+            raise ValueError("Requires model_args.apply_value_head=true ")
+
+        hidden_output, _ = self.model.apply(
+            {"params": params}, x=tokens, sequence_lens=seq_lens, kv_cache=None, apply_lm_head=False
+        )  # B, T, D
+        hidden_output = jax.lax.stop_gradient(hidden_output)
+        values = hidden_output @ params["value_head"]["kernel"][..., 0]  # B, T
+        return values[:, :-1]
+
+    def get_logprobs_and_values(self, params: PyTree, tokens: Array, seq_lens: Array) -> tuple[Array, Array]:
+        """
+        Log probability of each target token and the value estimate of the state it was sampled from,
+        computed from a single forward pass.
+        Args:
+            params: Model parameters.
+            tokens: Input tokens of shape (B, T).
+            seq_lens: Sequence lengths of shape (B,).
+        Returns:
+            x_logprobs: Log probabilities of shape (B, T - 1)
+            values: Value estimates of shape (B, T - 1)
+        """
+        if not self.model.apply_value_head:
+            raise ValueError("Requires model_args.apply_value_head=true ")
+
+        B, T = tokens.shape
+        hidden_output, _ = self.model.apply(
+            {"params": params}, x=tokens, sequence_lens=seq_lens, kv_cache=None, apply_lm_head=False
+        )  # B, T, D
+        D = hidden_output.shape[-1]
+
+        values = hidden_output @ params["value_head"]["kernel"][..., 0]  # B, T
+
+        weights = get_lm_head_weights(params, self.model.tie_weights)  # D, V
+
+        flat_hidden = hidden_output.reshape(B * T, D)
+        flat_targets = jnp.roll(tokens, -1, axis=-1).reshape(B * T)
+
+        if self.config.fused_chunk_size is not None:
+            logprobs = fused_linear_selection(flat_hidden, weights, flat_targets, self.config.fused_chunk_size)
+        else:
+            log_softmax = jax.nn.log_softmax(flat_hidden.astype(jnp.float32) @ weights.astype(jnp.float32), axis=-1)
+            logprobs = jnp.take_along_axis(log_softmax, flat_targets[:, None], axis=-1)[:, 0]
+        logprobs = logprobs.reshape(B, T)
+
+        return logprobs[:, :-1], values[:, :-1]
 
     def fused_selection_call(
         self,

@@ -23,11 +23,12 @@ optimizer_kwargs:
   mu_dtype: float32
 grad_clip: 1.0
 
-learning_rate_init: 0.0
-learning_rate_peak: 1e-6
-learning_rate_end: 1e-7
-warmup_steps: 0.01
-decay_steps: 0.95
+lr_config:
+  learning_rate_init: 0.0
+  learning_rate_peak: 1e-6
+  learning_rate_end: 1e-7
+  warmup_steps: 0.01
+  decay_steps: 0.95
 
 checkpoint_interval: 50
 max_checkpoints_to_keep: 1

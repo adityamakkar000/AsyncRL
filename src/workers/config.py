@@ -142,10 +142,34 @@ class WandBConfig:
 
 
 @dataclass
+class LRConfig:
+    """Warmup + cosine decay lr schedule. warmup_steps / decay_steps: an int is a step count, a float a fraction
+    of num_steps."""
+
+    learning_rate_init: float = 0.0
+    learning_rate_peak: float = 1e-4
+    learning_rate_end: float = 1e-5
+    warmup_steps: Any = 0.1
+    decay_steps: Any = 0.9
+
+
+@dataclass
+class CriticConfig:
+    lr_config: LRConfig = field(default_factory=LRConfig)
+    updates_per_step: int = 1
+    vf_coeff: float = 0.5
+    lam: float = 1.0
+    bound: str = "none"  # bound values into: "none" | "arctan" | "tanh" | "sigmoid"
+    r_min: float = 0.0
+    r_max: float = 1.0
+
+
+@dataclass
 class LossConfig:
     rl_config: dict[str, Any] = MISSING
     group_size: int = 1
     filter_zero_variance: bool = False
+    critic_config: CriticConfig = field(default_factory=CriticConfig)
 
 
 @dataclass
@@ -195,12 +219,7 @@ class TrainerConfig:
     optimizer_kwargs: dict = field(default_factory=dict)
     grad_clip: float | None = None
 
-    # cosine lr
-    learning_rate_init: float = 0.0
-    learning_rate_peak: float = 1e-4
-    learning_rate_end: float = 1e-5
-    warmup_steps: Any = 0.1
-    decay_steps: Any = 0.9
+    lr_config: LRConfig = field(default_factory=LRConfig)
 
     wandb_config: WandBConfig | None = None
     metrics_to_log: list[str] = field(default_factory=lambda: ["train/loss", "val/loss"])  # Metrics to log to terminal
