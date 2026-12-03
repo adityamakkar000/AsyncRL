@@ -137,7 +137,7 @@ class Model(HFModelBase):
 
     def load_from_hf(self, params: PyTree, model_name: str) -> PyTree:
         return self.model.load_from_hf(params, model_name)
-        
+
     def save_hf(self, path: str, params: PyTree) -> None:
         params = {k: v for k, v in params.items() if k != "value_head"}
         self.model.save_to_hf(path, params, self.config.hf_model_name)
@@ -233,7 +233,7 @@ class Model(HFModelBase):
 
         values = hidden_output @ params["value_head"]["kernel"][..., 0]  # B, T
 
-        weights = get_lm_head_weights(params, self.model.tie_weights)  # D, V
+        weights = get_lm_head_weights(params)  # D, V
 
         flat_hidden = hidden_output.reshape(B * T, D)
         flat_targets = jnp.roll(tokens, -1, axis=-1).reshape(B * T)
