@@ -2,7 +2,7 @@ import jax.numpy as jnp
 from flax import linen as nn
 from jaxtyping import Array
 
-from ...sharding import ShardingSpec, act_constrain
+from src.base.sharding import ShardingSpec, act_constrain
 
 
 class FeedForward(nn.Module):

@@ -1,7 +1,7 @@
 import jax.numpy as jnp
 from jaxtyping import Array
 
-from ...sharding import ShardingSpec, act_constrain
+from src.base.sharding import ShardingSpec, act_constrain
 
 
 def embedding_lookup(embedding_table: Array, x: Array) -> Array:

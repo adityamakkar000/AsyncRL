@@ -2,7 +2,7 @@ import jax.numpy as jnp
 from jaxtyping import Array
 
 from .layers import RopeCorrection
-from .layers.transformer import Transformer
+from .layers.transformer import Transformer, ValueHead
 
 
 def llama_rope_correction(freq: Array) -> Array:
@@ -70,3 +70,7 @@ class Llama3(Transformer):
             r"RMSNorm_0\.gamma": r"model.norm.weight",
             r"Lm_Head\.kernel": r"lm_head.weight",
         }
+
+
+class Llama3Value(ValueHead, Llama3):
+    pass

@@ -3,17 +3,19 @@ import os
 import shutil
 
 import gcsfs
+import jax
 import lm_eval
+import orbax.checkpoint as ocp
 from dotenv import load_dotenv
 from lm_eval.loggers import WandbLogger
 from lm_eval.tasks import TaskManager
 from loguru import logger
 from omegaconf import DictConfig, OmegaConf
 
-from src.constants import HF_CHECKPOINT_PATH, RUN_PATH
+from src.base.constants import HF_CHECKPOINT_PATH, RUN_PATH
 from src.evals.constants import SERVED_MODEL_NAME
+from src.evals.vllm_engine.main import vLLMEngine
 from src.model import Model
-from src.vllm_engine.main import vLLMEngine
 
 from .config import evalConfig
 from .eval_model import LocalModelEval
@@ -39,19 +41,29 @@ class EvalRunner:
             model_config = json.loads(f.read())
 
         self.train_config = OmegaConf.create(model_config)
-        model_config = self.train_config.model_config
+        model_config = self.train_config.actor_config.model_config
         logger.info(f"Model config loaded: \n{OmegaConf.to_yaml(model_config)}")
         logger.info(f"Loading model from {self.gs_path}...")
         model = Model(model_config)
-        self.step_number, params, metadata = model.load_from_ckpt(
-            self.gs_path, step_number=self.model_config.step_number
-        )
+        self.step_number, params = self.load_checkpoint(model)
         logger.info(f"Checkpoint loaded successfully from step {self.step_number}")
         logger.info("Saving model to HF weights...")
 
         model.save_hf(HF_CHECKPOINT_PATH, params)
-        logger.info("Model saved to HF weights.")
-        logger.info(f"Model setup complete with step number {self.step_number} and metadata {metadata}.")
+        logger.info(f"Model saved to HF weights with step number {self.step_number}.")
+
+    def load_checkpoint(self, model: Model) -> tuple[int, dict]:
+        ckpt_dir = f"{self.gs_path}/checkpoints"
+        manager = ocp.CheckpointManager(ckpt_dir, options=ocp.CheckpointManagerOptions(read_only=True))
+        step = self.model_config.step_number
+        if step is None or step == -1:
+            step = manager.latest_step()
+        if step is None:
+            raise ValueError(f"No checkpoints found in {ckpt_dir}")
+
+        target = model.init_abstract_state(jax.random.PRNGKey(0))["params"]
+        params = model.restore_params(f"{ckpt_dir}/{step}", target, "actor", on_host=True)
+        return step, params
 
     def launch_vllm(self):
         self.vllm_engine.launch_vllm(HF_CHECKPOINT_PATH)

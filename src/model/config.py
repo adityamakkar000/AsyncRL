@@ -44,6 +44,34 @@ class KVCache(struct.PyTreeNode):
     v: Array | Int8Array
     length: Array
 
+    def prefill(self, layer: Array, k: Array, v: Array) -> "KVCache":
+        def _update_cache(cache: Array | Int8Array, new: Array) -> Array | Int8Array:
+            update = Int8Array.quantize(new) if isinstance(cache, Int8Array) else new
+            return jax.tree.map(
+                lambda c, n: jax.lax.dynamic_update_slice(c, n[None].astype(c.dtype), (layer,) + (0,) * (c.ndim - 1)),
+                cache,
+                update,
+            )
+
+        return self.replace(k=_update_cache(self.k, k), v=_update_cache(self.v, v))
+
+    @classmethod
+    def init_sharded_cache(
+        cls, shape: tuple[int, int, int, int, int], dtype: jnp.dtype, sharding: "KVCache"
+    ) -> "KVCache":
+        def cache(out_sharding):
+            value = jnp.zeros(shape, dtype=dtype, out_sharding=out_sharding)
+            if dtype != jnp.int8:
+                return value
+            return Int8Array(value=value, scale=jnp.zeros(shape[:-1], dtype=jnp.bfloat16, out_sharding=out_sharding))
+
+        @jax.jit
+        def init():
+            length = jnp.zeros(shape[1], dtype=jnp.int32, out_sharding=sharding.length)  # type: ignore
+            return cls(k=cache(sharding.k), v=cache(sharding.v), length=length)
+
+        return init()
+
     @property
     def max_len(self) -> int:
         return self.k.shape[-2]
@@ -62,17 +90,6 @@ class KVCache(struct.PyTreeNode):
             return self.k.shape_and_dtype
         return jax.ShapeDtypeStruct(self.k.shape, self.dtype)
 
-    def prefill(self, layer: Array, k: Array, v: Array) -> "KVCache":
-        def _update_cache(cache: Array | Int8Array, new: Array) -> Array | Int8Array:
-            update = Int8Array.quantize(new) if isinstance(cache, Int8Array) else new
-            return jax.tree.map(
-                lambda c, n: jax.lax.dynamic_update_slice(c, n[None].astype(c.dtype), (layer,) + (0,) * (c.ndim - 1)),
-                cache,
-                update,
-            )
-
-        return self.replace(k=_update_cache(self.k, k), v=_update_cache(self.v, v))
-
 
 class AttentionMask(NamedTuple):
     q_segment_ids: Array
@@ -85,53 +102,20 @@ class RopeMatrix(NamedTuple):
 
 
 @dataclass
+class CheckpointConfig:
+    path: str = MISSING
+    key: str = "actor"
+
+
+@dataclass
 class ModelConfig:
     hf_model_name: str
     model_args: dict[str, Any] = MISSING
     fused_chunk_size: int | None = 1024
+    checkpoint: CheckpointConfig | None = None
 
 
 class BaseModel(abc.ABC, nn.Module):
-    @property
-    @abc.abstractmethod
-    def seq_len(self) -> int:
-        pass
-
-    @property
-    @abc.abstractmethod
-    def activation_dtype(self):
-        pass
-
-    @property
-    @abc.abstractmethod
-    def kv_shape(self):
-        pass
-
-    @property
-    @abc.abstractmethod
-    def num_vocab(self) -> int:
-        pass
-
-    @property
-    @abc.abstractmethod
-    def ff_dim(self) -> int:
-        pass
-
-    @property
-    @abc.abstractmethod
-    def num_kv_heads(self) -> int:
-        pass
-
-    @property
-    @abc.abstractmethod
-    def hf_mapping(self):
-        pass
-
-    @property
-    @abc.abstractmethod
-    def reverse_hf_mapping(self):
-        pass
-
     @staticmethod
     def get_chat_template(system_prompt: str | None, prompt: str) -> list[dict[str, str]]:
         system = [{"role": "system", "content": system_prompt}] if system_prompt else []
@@ -176,4 +160,39 @@ class BaseModel(abc.ABC, nn.Module):
 
     @abc.abstractmethod
     def __call__(self, x: Array, sequence_lens: Array, kv_cache: KVCache | None = None) -> tuple[Array, KVCache | None]:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def seq_len(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def kv_shape(self) -> tuple[int, int, int]:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def num_vocab(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def ff_dim(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def num_kv_heads(self) -> int:
+        pass
+
+    @property
+    @abc.abstractmethod
+    def hf_mapping(self):
+        pass
+
+    @property
+    @abc.abstractmethod
+    def reverse_hf_mapping(self):
         pass

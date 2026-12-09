@@ -1,0 +1,2 @@
+_target_: src.rl.loss.RLOOLoss
+group_size: ${group_size}
