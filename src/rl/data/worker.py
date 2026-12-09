@@ -1,14 +1,12 @@
 import os
 import threading
 import traceback
-from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
-from stax.logger import staxLogger as logger
+from src.data import DataEvent, DataLoader, load_envs
 
-from src.data import DataEvent, DataLoader, ScoreStatus, load_envs
-
+from .. import metrics as pm
 from .batch import collate, train_table
 from .config import InferenceRollout, RLBatch, ScoredRollout
 from .scorer import Scorer
@@ -41,10 +39,10 @@ class DataWorker:
         self.timeout = timeout
         self.loader = DataLoader(self.envs, queues.data_events_queue, seed, group_size) if rank == 0 else None
         self.weight_iteration = 0
-        self.filtered: Counter[str] = Counter()
-        self.filtered_lock = threading.Lock()
         self.scored: list[ScoredRollout] = []
         self.stopped = threading.Event()
+        for name in ("prompt_queue", "rollout_queue", "scored_queue"):
+            pm.queue_size.labels(name).set_function(getattr(queues, name).qsize)
 
     def start(self) -> None:
         if self.loader is not None:
@@ -52,18 +50,18 @@ class DataWorker:
         self.spawn(self.submit_next)
         self.spawn(self.add_next)
 
-    def next(self, weight_iteration: int) -> tuple[RLBatch, dict[str, float], dict[str, float]]:
+    def next(self, weight_iteration: int) -> tuple[RLBatch, dict[str, float]]:
         self.weight_iteration = weight_iteration
         self.scored = []
         while len(self.scored) < self.n_prompts:
             item: ScoredRollout = self.queues.scored_queue.get(timeout=self.timeout)
             if not self.drop_if_stale(item.rollout):
                 self.queues.data_events_queue.put((DataEvent.CONSUMED, item.rollout.sample.key))
+                pm.rollouts_consumed.inc()
+                pm.consumed_lag.observe(self.lag(item.rollout))
                 self.scored.append(item)
 
-        batch, batch_metrics = collate(self.scored, self.pad_token, self.max_seq_len)
-        rollout_metrics = self.rollout_metrics()
-        return batch, rollout_metrics, batch_metrics
+        return collate(self.scored, self.pad_token, self.max_seq_len)
 
     def table(self) -> dict[str, list[str]]:
         return train_table(self.scored)
@@ -104,6 +102,9 @@ class DataWorker:
 
     def add_next(self) -> None:
         scored = self.scorer.get()
+        pm.rollouts_scored.inc()
+        for score in scored.scores:
+            pm.scores.labels(score.status.value).inc()
         if self.zero_variance_filter and scored.zero_variance:
             self.drop(scored.rollout, "zero_variance")
             return
@@ -119,30 +120,7 @@ class DataWorker:
 
     def drop(self, rollout: InferenceRollout, reason: str) -> None:
         self.queues.data_events_queue.put((DataEvent.DROPPED, rollout.sample.key))
-        with self.filtered_lock:
-            self.filtered[reason] += 1
+        pm.rollouts_filtered.labels(reason).inc()
 
     def lag(self, rollout: InferenceRollout) -> int:
         return self.weight_iteration - rollout.lag
-
-    def rollout_metrics(self) -> dict[str, float]:
-        lags = [self.lag(item.rollout) for item in self.scored]
-        with self.filtered_lock:
-            filtered, self.filtered = self.filtered, Counter()
-
-        n_filtered = filtered.total()
-        if n_filtered >= 10:
-            logger.warning(
-                f"Filtered {n_filtered} rollouts due to lag or zero variance, consider increasing max_lag or disabling zero variance filtering if this is happening frequently.",
-                log_for_all=True,
-            )
-
-        scores = [score for item in self.scored for score in item.scores]
-        return {
-            "num_judged": sum(score.status == ScoreStatus.JUDGED for score in scores) / len(scores),
-            "max_off_policy": max(lags),
-            "min_off_policy": min(lags),
-            "mean_off_policy": sum(lags) / len(lags),
-            "lag_filter": filtered["lag"],
-            "zero_variance_filter": filtered["zero_variance"],
-        }

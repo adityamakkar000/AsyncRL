@@ -1,5 +1,4 @@
 import json
-from collections import defaultdict
 from functools import partial
 from typing import Any
 
@@ -15,12 +14,12 @@ from stax.writer import TableMetrics
 from ..base.learner import Learner
 from ..base.trainer import BaseTrainer
 from ..base.utils import check, memory_metrics, setup, write_to_gcs
+from . import metrics as pm
 from .actor import Actor
 from .config import AsyncOptions, RLTrainerConfig
 from .constants import EVAL_TIMEOUT, TIMEOUT
 from .critic import Critic
 from .data import DataWorker, EvalWorker, RLBatch
-from .inference_utils import inference_reduction
 from .rdma_transfer import RDMATransferServer
 
 load_dotenv()
@@ -179,11 +178,11 @@ class AsyncTrainerWorker(BaseTrainer):
 
         del params_cast
         self.weight_iteration += 1
+        pm.trainer_weight_iteration.set(self.weight_iteration)
 
     def get_step_metrics(
         self,
         train_metrics: dict,
-        local_rollout_metrics: dict,
         local_batch_metrics: dict,
         *,
         prep_batch_time: float,
@@ -195,7 +194,7 @@ class AsyncTrainerWorker(BaseTrainer):
     ) -> tuple[dict, list[TableMetrics]]:
         train = (
             train_metrics
-            | metrics_all_reduce(local_rollout_metrics | local_batch_metrics, self.async_options.train_mesh)
+            | metrics_all_reduce(local_batch_metrics, self.async_options.train_mesh)
             | self.learner_metrics()
             | {
                 "prep_batch_time": prep_batch_time,
@@ -208,9 +207,6 @@ class AsyncTrainerWorker(BaseTrainer):
             f"devices/{k}": v for k, v in memory_metrics(jax.local_devices()).items()
         }
         tables: list[TableMetrics] = []
-
-        if stax.get_rank() == 0:
-            metrics |= self.get_inference_metrics()
 
         if eval_out is not None:
             eval_metrics, eval_tables = eval_out
@@ -225,35 +221,6 @@ class AsyncTrainerWorker(BaseTrainer):
             tables.append(TableMetrics("train/generations", self.data_worker.table()))
 
         return metrics, tables
-
-    def get_inference_metrics(self) -> dict[str, float]:
-        by_worker: dict[int, list[dict]] = defaultdict(list)
-        while not self.async_options.queues.inference_metrics_queue.empty():
-            record = self.async_options.queues.inference_metrics_queue.get(timeout=TIMEOUT)
-            by_worker[record["worker_id"]].append(record)
-
-        metrics: dict[str, float] = {}
-        per_key: dict[str, list[float]] = defaultdict(list)
-
-        for worker_id, records in by_worker.items():
-            for k in {k for r in records for k in r} - {"worker_id"}:
-                value = inference_reduction(k).within_worker([r[k] for r in records if k in r])
-                metrics[f"inference/worker_{worker_id}/{k}"] = value
-                per_key[k].append(value)
-
-        for k, values in per_key.items():
-            metrics[f"inference/{k}"] = inference_reduction(k).across_workers(values)
-
-        expected_workers = self.async_options.inference_workers * jax.local_device_count()
-        metrics["inference/workers_reporting"] = len(by_worker)
-
-        if len(by_worker) < expected_workers:
-            logger.warning(
-                f"Only {len(by_worker)}/{expected_workers} inference workers reported metrics.",
-                log_for_all=True,
-            )
-
-        return metrics
 
     def train_step(self, local_batch: RLBatch, profile: bool = False) -> dict:
         assert self.actor is not None, "Learners not set up."
@@ -312,9 +279,7 @@ class AsyncTrainerWorker(BaseTrainer):
         while self.global_step < self.total_steps:
             with stax.Tracker(timer=True) as step_t:
                 with stax.Tracker(timer=True) as prep_batch_t:
-                    local_train_batch, local_rollout_metrics, local_batch_metrics = self.data_worker.next(
-                        self.weight_iteration
-                    )
+                    local_train_batch, local_batch_metrics = self.data_worker.next(self.weight_iteration)
 
                 with stax.Tracker(timer=True) as learner_t:
                     train_metrics = self.train_step(local_train_batch, profile=self.global_step == initial_step)
@@ -326,7 +291,6 @@ class AsyncTrainerWorker(BaseTrainer):
 
             metrics, tables = self.get_step_metrics(
                 train_metrics,
-                local_rollout_metrics,
                 local_batch_metrics,
                 prep_batch_time=prep_batch_t.data["time"],
                 learner_time=learner_t.data["time"],
@@ -337,6 +301,7 @@ class AsyncTrainerWorker(BaseTrainer):
             )
 
             self.writer(self.global_step, metrics, table_metrics=tables)
+            pm.train_step.set(self.global_step)
             self.global_step += 1
             self._maybe_checkpoint()
 

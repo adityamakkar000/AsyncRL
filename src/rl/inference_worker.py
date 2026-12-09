@@ -20,6 +20,7 @@ from src.model import KVCache, Model
 
 from ..base.utils import check, memory_metrics
 from ..base.worker import Worker
+from . import metrics as pm
 from .config import AsyncOptions, AsyncState, InferenceConfig, RLTrainerConfig
 from .constants import TIMEOUT
 from .data import InferenceRollout
@@ -94,29 +95,28 @@ class SingleInferenceReplica:
 
                 self.prompt_id_offset = (self.prompt_id_offset + self.max_prefill_prompts) % 1048576
 
-            metrics = (
-                batch_metrics | prompt_metrics | {"total_time": t.data["time"], "worker_id": self.global_worker_id}
-            )
-            self.async_options.queues.inference_metrics_queue.put(metrics)
+            worker = str(self.global_worker_id)
+            pm.rollout_loop_seconds.labels(worker).observe(t.data["time"])
+            pm.get_prompts_seconds.labels(worker).observe(prompt_metrics["get_prompts_time"])
+            pm.eval_prompts.labels(worker).inc(prompt_metrics["eval_prompts"])
+            pm.prefill_seconds.labels(worker).observe(batch_metrics["ttft"])
 
     def report_decode_metrics(self, steps: list[Array], elapsed: float):
         n_steps = sum(int(s) for s in jax.device_get(steps))
-        metrics = {
-            "decode_steps": n_steps,
-            "decode_steps_subbed": len(steps),
-            "decode_time": elapsed,
-            "decode_tps": n_steps * self.config.max_decode_batch_size / elapsed,
-            "decode_sps": n_steps / elapsed,
-            "worker_id": self.global_worker_id,
-        } | memory_metrics(self.devices.flatten())
+        n_tokens = n_steps * self.config.max_decode_batch_size
+        memory = memory_metrics(self.devices.flatten())
+        worker = str(self.global_worker_id)
+        pm.decode_steps.labels(worker).inc(n_steps)
+        pm.decode_tokens.labels(worker).inc(n_tokens)
+        pm.decode_seconds.labels(worker).inc(elapsed)
+        for kind in ("in_use", "peak", "limit"):
+            pm.device_memory_gb.labels(worker, kind).set(memory[f"memory_{kind}_gb"])
         logger.info(
-            f"[throughput] worker={self.global_worker_id} decode_tps={metrics['decode_tps']:.0f} "
-            f"decode_sps={metrics['decode_sps']:.2f} decode_steps={n_steps} "
-            f"mem={metrics['memory_in_use_gb']:.1f}/{metrics['memory_limit_gb']:.1f}GiB "
-            f"peak={metrics['memory_peak_gb']:.1f}GiB",
+            f"[throughput] worker={worker} decode_tps={n_tokens / elapsed:.0f} decode_steps={n_steps} "
+            f"mem={memory['memory_in_use_gb']:.1f}/{memory['memory_limit_gb']:.1f}GiB "
+            f"peak={memory['memory_peak_gb']:.1f}GiB",
             log_for_all=True,
         )
-        self.async_options.queues.inference_metrics_queue.put(metrics)
 
     def get_samples(self):
         with Tracker(timer=True) as t1:
@@ -308,7 +308,7 @@ class SingleInferenceReplica:
             [t.tolist() for t in rollout.rollout_tokens], skip_special_tokens=False
         )
         rollout.publish(self.async_options.queues)
-        self.async_options.queues.inference_metrics_queue.put({"ready_rollouts": 1, "worker_id": self.global_worker_id})
+        pm.ready_rollouts.labels(str(self.global_worker_id)).inc()
 
     def clean_sequence(self, tokens: np.ndarray, logprobs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         eos_idx = np.where((tokens != self.eos_token) & (tokens != self.pad_token))[0][-1] + 1
@@ -346,6 +346,7 @@ class SingleInferenceReplica:
                 self.async_state.MRUparams,
             )
             self.weight_iteration = self.async_state.weight_iteration
+            pm.inference_weight_iteration.labels(str(self.global_worker_id)).set(self.weight_iteration)
 
         logger.info(f"Params updated on inference worker {self.global_worker_id}", log_for_all=True)
 

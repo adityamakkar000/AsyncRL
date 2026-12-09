@@ -8,6 +8,7 @@ from typing import Any
 
 from src.data import Environment, Score
 
+from .. import metrics as pm
 from .config import InferenceRollout, ScoredRollout
 
 SLEEP = 5
@@ -32,15 +33,17 @@ class Scorer:
         self.executor = ProcessPoolExecutor(
             n_processes, mp_context=mp.get_context("spawn"), initializer=exit_with_parent, initargs=(os.getpid(),)
         )
-        self.pending: queue.Queue[tuple[InferenceRollout, Future[list[Score]]]] = queue.Queue(max_pending)
+        self.pending: queue.Queue[tuple[InferenceRollout, Future[list[Score]], float]] = queue.Queue(max_pending)
 
     def submit(self, env: Environment, rollout: InferenceRollout) -> None:
         future = self.executor.submit(grade, env, env.problems[rollout.sample.id], rollout.rollout_strs)
-        self.pending.put((rollout, future))
+        self.pending.put((rollout, future, time.perf_counter()))
 
     def get(self) -> ScoredRollout:
-        rollout, future = self.pending.get()
-        return ScoredRollout(rollout, future.result())
+        rollout, future, submitted = self.pending.get()
+        scored = ScoredRollout(rollout, future.result())
+        pm.score_seconds.observe(time.perf_counter() - submitted)
+        return scored
 
     def close(self) -> None:
         self.executor.shutdown(wait=False, cancel_futures=True)

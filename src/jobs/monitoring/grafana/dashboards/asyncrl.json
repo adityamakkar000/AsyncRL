@@ -1,0 +1,581 @@
+{
+  "uid": "asyncrl",
+  "title": "asyncRL",
+  "schemaVersion": 39,
+  "version": 2,
+  "refresh": "5s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Decode tokens/s (total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum(rate(asyncrl_decode_tokens_total[1m]))",
+          "legendFormat": "total"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Decode tokens/s per worker",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum by (worker) (rate(asyncrl_decode_tokens_total[1m]))",
+          "legendFormat": "worker {{worker}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Rollout groups/s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum(rate(asyncrl_ready_rollouts_total[1m]))",
+          "legendFormat": "generated"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum(rate(asyncrl_rollouts_scored_total[1m]))",
+          "legendFormat": "scored"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum(rate(asyncrl_rollouts_consumed_total[1m]))",
+          "legendFormat": "consumed by trainer"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Filtered rollout groups/s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum by (reason) (rate(asyncrl_rollouts_filtered_total[1m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Device memory in use (GiB)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decgbytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "max by (worker) (asyncrl_device_memory_gb{kind=\"in_use\"})",
+          "legendFormat": "worker {{worker}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "max(asyncrl_device_memory_gb{kind=\"limit\"})",
+          "legendFormat": "limit"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Queue depth",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum by (queue) (asyncrl_queue_size)",
+          "legendFormat": "{{queue}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Prefill / rollout loop / prompt wait p50 (s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_prefill_seconds_bucket[2m])))",
+          "legendFormat": "prefill p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_rollout_loop_seconds_bucket[2m])))",
+          "legendFormat": "rollout loop p50"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_get_prompts_seconds_bucket[2m])))",
+          "legendFormat": "prompt wait p50"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Scoring latency per group (s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_score_seconds_bucket[2m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(asyncrl_score_seconds_bucket[2m])))",
+          "legendFormat": "p90"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Score status rate (completions/s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum by (status) (rate(asyncrl_scores_total[1m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Off-policy lag of consumed rollouts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum(rate(asyncrl_consumed_lag_sum[2m])) / sum(rate(asyncrl_consumed_lag_count[2m]))",
+          "legendFormat": "mean"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(asyncrl_consumed_lag_bucket[2m])))",
+          "legendFormat": "p90"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Weight iteration: trainer vs inference",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "max(asyncrl_trainer_weight_iteration)",
+          "legendFormat": "trainer published"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "min by (worker) (asyncrl_inference_weight_iteration)",
+          "legendFormat": "worker {{worker}} weights"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Decode steps/s per worker",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "asyncrl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "asyncrl-prometheus"
+          },
+          "expr": "sum by (worker) (rate(asyncrl_decode_steps_total[1m]))",
+          "legendFormat": "worker {{worker}}"
+        }
+      ]
+    }
+  ],
+  "templating": {
+    "list": []
+  }
+}

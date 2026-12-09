@@ -17,7 +17,6 @@ class MPQueues:
     rollout_queue: queue.Queue
     scored_queue: queue.Queue
     weight_sync_queue: queue.Queue[str]
-    inference_metrics_queue: queue.Queue[dict]
     eval_prompt_queue: queue.Queue
     eval_rollout_queue: queue.Queue
     eval_done_queue: queue.Queue[str]
@@ -28,7 +27,6 @@ class MPQueues:
         "rollout_queue",
         "scored_queue",
         "weight_sync_queue",
-        "inference_metrics_queue",
         "eval_prompt_queue",
         "eval_rollout_queue",
         "eval_done_queue",

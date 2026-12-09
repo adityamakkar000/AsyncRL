@@ -9,7 +9,7 @@ from omegaconf import DictConfig, OmegaConf
 from stax.logger import staxLogger as logger
 
 from src.base.utils import check
-from src.rl import AsyncInferenceWorker, AsyncOptions, AsyncTrainerWorker, RLTrainerConfig
+from src.rl import AsyncInferenceWorker, AsyncOptions, AsyncTrainerWorker, RLTrainerConfig, metrics
 from src.rl.constants import GLOBAL_IP, VM_IP
 from src.rl.utils import MPQueues
 
@@ -21,6 +21,7 @@ cs.store(name="base", node=RLTrainerConfig)
 def main(cfg: DictConfig) -> None:
     jax.config.update("jax_cross_host_transfer_timeout_seconds", 600)
     stax.init_distributed_jax()
+    metrics.serve()
 
     train_workers = cfg.async_config.train_workers
     n_hosts = jax.process_count()

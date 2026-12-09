@@ -1,7 +1,3 @@
-from collections.abc import Callable
-from statistics import fmean
-from typing import NamedTuple
-
 import jax
 import jax.numpy as jnp
 from flax import struct
@@ -82,28 +78,6 @@ class InferenceState(struct.PyTreeNode):
             out_logprobs=jnp.zeros((batch_size, seq_len), dtype=jnp.float32, out_sharding=sharding),
             prompt_id=jnp.zeros((batch_size, 1), dtype=jnp.int32, out_sharding=sharding),
         )
-
-
-class Reduction(NamedTuple):
-    within_worker: Callable[[list[float]], float]
-    across_workers: Callable[[list[float]], float]
-
-
-DEFAULT_REDUCTION = Reduction(within_worker=fmean, across_workers=fmean)
-INFERENCE_REDUCTIONS: dict[str, Reduction] = {
-    "decode_tps": Reduction(within_worker=fmean, across_workers=sum),
-    "decode_sps": Reduction(within_worker=fmean, across_workers=sum),
-    "decode_steps": Reduction(within_worker=sum, across_workers=sum),
-    "decode_steps_subbed": Reduction(within_worker=sum, across_workers=sum),
-    "ready_rollouts": Reduction(within_worker=sum, across_workers=sum),
-    "memory_in_use_gb": Reduction(within_worker=fmean, across_workers=max),
-    "memory_peak_gb": Reduction(within_worker=fmean, across_workers=max),
-    "memory_limit_gb": Reduction(within_worker=fmean, across_workers=max),
-}
-
-
-def inference_reduction(name: str) -> Reduction:
-    return INFERENCE_REDUCTIONS.get(name, DEFAULT_REDUCTION)
 
 
 def naive_sample(
