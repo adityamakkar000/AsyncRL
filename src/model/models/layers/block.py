@@ -2,8 +2,9 @@ import jax.numpy as jnp
 from flax import linen as nn
 from jaxtyping import Array
 
+from src.base.sharding import ShardingSpec, act_constrain
+
 from ...config import AttentionMask, KVCache, RopeMatrix
-from ...sharding import ShardingSpec, act_constrain
 from .attention import GroupedQueryAttention
 from .mlp import FeedForward
 from .norm import RMSNorm

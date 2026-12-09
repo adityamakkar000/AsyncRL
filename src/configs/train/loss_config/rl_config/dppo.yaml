@@ -1,5 +1,0 @@
-_target_: src.workers.loss.DPPOLoss
-delta: 0.2
-gamma: 1.0
-lam_policy: 1.0
-la_gae_alpha: null  

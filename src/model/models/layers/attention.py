@@ -4,8 +4,9 @@ from einops import rearrange
 from flax import linen as nn
 from jaxtyping import Array
 
+from src.base.sharding import ShardingSpec, act_constrain, is_train_mesh
+
 from ...config import AttentionMask, KVCache, RopeMatrix
-from ...sharding import ShardingSpec, act_constrain, is_train_mesh
 from ..kernels import SegmentIds, decode_ragged_attention, gqa_flash_attention
 from .norm import RMSNorm
 from .rope import apply_rope

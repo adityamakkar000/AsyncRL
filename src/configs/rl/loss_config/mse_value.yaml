@@ -1,0 +1,6 @@
+_target_: src.rl.loss.MSEValueLoss
+gamma: 1.0
+lam: 1.0
+bound: "none"
+r_min: 0.0
+r_max: 1.0

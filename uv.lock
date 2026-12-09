@@ -249,7 +249,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.1" },
     { name = "rich", specifier = "<14.0.0" },
     { name = "ruff", specifier = ">=0.14.10" },
-    { name = "stax", git = "https://github.com/adityamakkar000/stax.git?tag=0.2.0" },
+    { name = "stax", git = "https://github.com/adityamakkar000/stax.git?tag=0.3.0" },
     { name = "tensorboard", specifier = ">=2.20.0" },
     { name = "tfds-nightly", marker = "extra == 'data'", specifier = ">=4.9.9.dev202510250044" },
     { name = "torch", marker = "sys_platform != 'linux'", specifier = ">=2.9.0" },
@@ -6150,8 +6150,9 @@ wheels = [
 [[package]]
 name = "stax"
 version = "0.2.0"
-source = { git = "https://github.com/adityamakkar000/stax.git?tag=0.2.0#2a917cc0efb7341da4794d670c2450a01d5f9959" }
+source = { git = "https://github.com/adityamakkar000/stax.git?tag=0.3.0#4388fb8b5d03bc40bd1eb8ccce375fa1b332ced9" }
 dependencies = [
+    { name = "einops" },
     { name = "etils", extra = ["epath"] },
     { name = "flax", version = "0.11.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'linux'" },
     { name = "flax", version = "0.12.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform != 'linux'" },

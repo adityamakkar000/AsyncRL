@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 from jaxtyping import Array
 
-from ...sharding import ShardingSpec, act_constrain
+from src.base.sharding import ShardingSpec, act_constrain
 
 Residuals = tuple[Array, Array, Array]
 

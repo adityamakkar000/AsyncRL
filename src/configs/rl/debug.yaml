@@ -1,0 +1,79 @@
+defaults:
+  - base 
+  - model_config@actor_config.model_config: qwen_0.6b_base
+  - loss_config@actor_config.loss_config: cispo
+  - train_envs/math@train_envs.math: [gsm8k]
+  - eval_config: gsm8k_val
+  - inference_config: debug
+  - _self_
+
+debug: true
+
+train_batch_size: 512
+
+eval_config:
+  eval_envs:
+    math:
+      datasets:
+        gsm8k_val:
+          n_samples: 16
+
+grad_accum_steps: 1
+seed: 0
+num_steps: 250
+
+group_size: 16
+
+actor_config:
+  model_config:
+    fused_chunk_size: 8192
+  optimizer_config:
+    name: "adamw"
+    kwargs:
+      weight_decay: 0.01
+      mu_dtype: float32
+    grad_clip: 1.0
+    lr_config:
+      learning_rate_init: 1e-6
+      learning_rate_peak: 1e-6
+      learning_rate_end: 1e-6
+      warmup_steps: 0.0
+      decay_steps: 1.0
+
+checkpoint_interval: 50
+max_checkpoints_to_keep: 1
+
+wandb_config: 
+  project: "Debug"
+  notes: null
+  tags: null
+
+inference_config:
+  max_seq_len: 512
+  warmup_seq_len: 256
+  max_decode_batch_size: 16
+  prefill_batch_size: 32
+  temperature: 1.0
+  reasoning_budget: null
+  think_mode: true
+
+sharding_config: 
+  opt_state_offload: false
+  min_bytes_for_fsdp: 1048576
+  mesh_config:
+    dp_group_size: 1
+    fsdp_group_size: -1
+    cp_ring_group_size: 1
+    cp_ulysses_group_size: 1
+    tp_group_size: 1
+
+async_config:
+  train_workers: 1
+  max_lag: 8
+
+metrics_to_log:
+  - "train/actor/loss"
+  - "train/actor/is_ratio"
+  - "train/mean_reward"
+  - "eval/math/gsm8k_val/avg@8"
+  - "train/num_unparsable"

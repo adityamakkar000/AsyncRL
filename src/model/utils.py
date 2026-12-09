@@ -13,8 +13,9 @@ from jax.tree_util import DictKey
 from jaxtyping import Array, PyTree
 from safetensors import safe_open
 from safetensors.torch import save_file
+from stax import staxLogger as logger
 
-from src.constants import HF_CHECKPOINT_PATH
+from src.base.constants import HF_CHECKPOINT_PATH
 
 
 def quantize(x: Array) -> tuple[Array, Array]:
@@ -98,7 +99,10 @@ def build_hf_index(path, hf_mapping, n_layers) -> dict[tuple[str, ...], list[tup
 
 
 def load_leaf(path, param, index: dict[tuple[str, ...], list[tuple[str, str]]]):
-    keys = index[tuple(x.key for x in path)]
+    keys = index.get(tuple(x.key for x in path))
+    if keys is None:
+        logger.warning(f"{jax.tree_util.keystr(path)} not in HF checkpoint, keeping its init")
+        return param
     transpose = path[-1].key == "kernel"
     stacked = path[0].key == "Block"
 

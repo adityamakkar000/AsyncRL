@@ -1,4 +1,4 @@
-from .layers.transformer import Transformer
+from .layers.transformer import Transformer, ValueHead
 
 
 class Qwen3(Transformer):
@@ -54,3 +54,7 @@ class Qwen3(Transformer):
             r"RMSNorm_0\.gamma": r"model.norm.weight",
             r"Lm_Head\.kernel": r"lm_head.weight",
         }
+
+
+class Qwen3Value(ValueHead, Qwen3):
+    pass
