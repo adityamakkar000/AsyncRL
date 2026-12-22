@@ -59,32 +59,29 @@ def compute_gae(rewards: Array, values: Array, token_mask: Array, gamma: float, 
     """
     Args:
         rewards: [B] scalar reward per sequence.
-        values: [B, T] value estimates of the state each token was sampled from.
-        token_mask: [B, T] mask of tokens to train on.
+        values: [B, T-1] value estimates of the state each token was sampled from.
+        token_mask: [B, T-1] mask of tokens to train on.
     Returns:
-        advantages: [B, T]
+        advantages: [B, T-1]
     """
-    token_mask = token_mask.astype(values.dtype)
-    values = values * token_mask
-    zeros = jnp.zeros_like(token_mask[:, :1])
+    mask = token_mask.astype(values.dtype)
+    values = values * mask
+    next_values, next_mask = jax.tree.map(lambda x: jnp.pad(x[:, 1:], ((0, 0), (0, 1))), (values, mask))
+    # mask * (1 - mask ) selects the last token that was valid
+    #             mask: [0 0 0 1 1 1 1 1 1 1 1]
+    #        next_mask: [0 0 1 1 1 1 1 1 1 1 0]
+    # mask * next_mask: [0 0 0 0 0 0 0 0 0 0 1]
+    deltas = mask * (1 - next_mask) * rewards[:, None] + gamma * next_values - values
 
-    next_mask = jnp.concatenate([token_mask[:, 1:], zeros], axis=-1)
-    next_values = jnp.concatenate([values[:, 1:], zeros], axis=-1) * next_mask
-
-    termination_mask = token_mask * (1 - next_mask)
-    token_rewards = termination_mask * rewards[:, None]
-
-    deltas = token_rewards + gamma * next_values - values  # [B, T]
-
-    def step(carry, x):
-        delta_t, nm_t = x
-        advantage_t = delta_t + gamma * lam * nm_t * carry
-        return advantage_t, advantage_t
+    def step(gae, x):
+        delta, cont = x
+        gae = delta + gamma * lam * cont * gae
+        return gae, gae
 
     _, advantages = jax.lax.scan(
         step, jnp.zeros_like(rewards, dtype=values.dtype), (deltas.T, next_mask.T), reverse=True
-    )
-    return advantages.T * token_mask
+    )  # [T x B]
+    return advantages.T * mask
 
 
 class MSEValueLoss(BaseLoss):
@@ -224,8 +221,7 @@ class PPOLoss(LossFunction):
 
 
 class DPPOLoss(PPOLoss):
-    """DPPO: instead of clipping the ratio, mask tokens whose probability (not ratio)
-    moved more than delta in the advantage's direction."""
+    """DPPO: instead of clipping the ratio, mask tokens whose probability (not ratio) moved more than delta in the advantage's direction."""
 
     def __init__(self, delta: float = 0.2, gamma: float = 1.0, lam: float = 1.0):
         super().__init__(gamma=gamma, lam=lam)
