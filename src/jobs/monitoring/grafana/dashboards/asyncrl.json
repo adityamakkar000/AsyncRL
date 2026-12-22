@@ -2,7 +2,7 @@
   "uid": "asyncrl",
   "title": "asyncRL",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 4,
   "refresh": "5s",
   "time": {
     "from": "now-30m",
@@ -46,7 +46,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum(rate(asyncrl_decode_tokens_total[1m]))",
+          "expr": "sum(rate(asyncrl_decode_tokens_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "total"
         }
       ]
@@ -87,7 +87,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum by (worker) (rate(asyncrl_decode_tokens_total[1m]))",
+          "expr": "sum by (worker) (rate(asyncrl_decode_tokens_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "worker {{worker}}"
         }
       ]
@@ -128,7 +128,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum(rate(asyncrl_ready_rollouts_total[1m]))",
+          "expr": "sum(rate(asyncrl_ready_rollouts_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "generated"
         },
         {
@@ -137,7 +137,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum(rate(asyncrl_rollouts_scored_total[1m]))",
+          "expr": "sum(rate(asyncrl_rollouts_scored_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "scored"
         },
         {
@@ -146,7 +146,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum(rate(asyncrl_rollouts_consumed_total[1m]))",
+          "expr": "sum(rate(asyncrl_rollouts_consumed_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "consumed by trainer"
         }
       ]
@@ -187,7 +187,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum by (reason) (rate(asyncrl_rollouts_filtered_total[1m]))",
+          "expr": "sum by (reason) (rate(asyncrl_rollouts_filtered_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "{{reason}}"
         }
       ]
@@ -228,7 +228,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "max by (worker) (asyncrl_device_memory_gb{kind=\"in_use\"})",
+          "expr": "max by (worker) (asyncrl_device_memory_gb{tpu=\"$tpu\",kind=\"in_use\"})",
           "legendFormat": "worker {{worker}}"
         },
         {
@@ -237,7 +237,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "max(asyncrl_device_memory_gb{kind=\"limit\"})",
+          "expr": "max(asyncrl_device_memory_gb{tpu=\"$tpu\",kind=\"limit\"})",
           "legendFormat": "limit"
         }
       ]
@@ -278,7 +278,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum by (queue) (asyncrl_queue_size)",
+          "expr": "sum by (queue) (asyncrl_queue_size{tpu=\"$tpu\"})",
           "legendFormat": "{{queue}}"
         }
       ]
@@ -319,7 +319,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_prefill_seconds_bucket[2m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_prefill_seconds_bucket{tpu=\"$tpu\"}[2m])))",
           "legendFormat": "prefill p50"
         },
         {
@@ -328,7 +328,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_rollout_loop_seconds_bucket[2m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_rollout_loop_seconds_bucket{tpu=\"$tpu\"}[2m])))",
           "legendFormat": "rollout loop p50"
         },
         {
@@ -337,7 +337,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_get_prompts_seconds_bucket[2m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_get_prompts_seconds_bucket{tpu=\"$tpu\"}[2m])))",
           "legendFormat": "prompt wait p50"
         }
       ]
@@ -378,7 +378,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_score_seconds_bucket[2m])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(asyncrl_score_seconds_bucket{tpu=\"$tpu\"}[2m])))",
           "legendFormat": "p50"
         },
         {
@@ -387,7 +387,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(asyncrl_score_seconds_bucket[2m])))",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(asyncrl_score_seconds_bucket{tpu=\"$tpu\"}[2m])))",
           "legendFormat": "p90"
         }
       ]
@@ -428,7 +428,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum by (status) (rate(asyncrl_scores_total[1m]))",
+          "expr": "sum by (status) (rate(asyncrl_scores_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "{{status}}"
         }
       ]
@@ -469,7 +469,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum(rate(asyncrl_consumed_lag_sum[2m])) / sum(rate(asyncrl_consumed_lag_count[2m]))",
+          "expr": "sum(rate(asyncrl_consumed_lag_sum{tpu=\"$tpu\"}[2m])) / sum(rate(asyncrl_consumed_lag_count{tpu=\"$tpu\"}[2m]))",
           "legendFormat": "mean"
         },
         {
@@ -478,7 +478,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "histogram_quantile(0.9, sum by (le) (rate(asyncrl_consumed_lag_bucket[2m])))",
+          "expr": "histogram_quantile(0.9, sum by (le) (rate(asyncrl_consumed_lag_bucket{tpu=\"$tpu\"}[2m])))",
           "legendFormat": "p90"
         }
       ]
@@ -519,7 +519,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "max(asyncrl_trainer_weight_iteration)",
+          "expr": "max(asyncrl_trainer_weight_iteration{tpu=\"$tpu\"})",
           "legendFormat": "trainer published"
         },
         {
@@ -528,7 +528,7 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "min by (worker) (asyncrl_inference_weight_iteration)",
+          "expr": "min by (worker) (asyncrl_inference_weight_iteration{tpu=\"$tpu\"})",
           "legendFormat": "worker {{worker}} weights"
         }
       ]
@@ -536,7 +536,7 @@
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Decode steps/s per worker",
+      "title": "Tokens/s per sequence (decode steps/s) per worker",
       "datasource": {
         "type": "prometheus",
         "uid": "asyncrl-prometheus"
@@ -569,13 +569,32 @@
             "type": "prometheus",
             "uid": "asyncrl-prometheus"
           },
-          "expr": "sum by (worker) (rate(asyncrl_decode_steps_total[1m]))",
+          "expr": "sum by (worker) (rate(asyncrl_decode_steps_total{tpu=\"$tpu\"}[1m]))",
           "legendFormat": "worker {{worker}}"
         }
       ]
     }
   ],
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "tpu",
+        "label": "TPU",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "asyncrl-prometheus"
+        },
+        "query": {
+          "query": "label_values(python_info{job=\"asyncrl\"}, tpu)",
+          "refId": "tpu"
+        },
+        "definition": "label_values(python_info{job=\"asyncrl\"}, tpu)",
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false
+      }
+    ]
   }
 }
