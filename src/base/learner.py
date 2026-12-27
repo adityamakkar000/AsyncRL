@@ -137,12 +137,19 @@ class Learner(abc.ABC):
             f"{self.learner_id}/lr": opt_state.hyperparams["learning_rate"],
         }
 
+    def is_training(self, step: int) -> bool:
+        return self.start_training_after is None or step >= self.start_training_after
+
     def count_params(self) -> int:
         return self.model.count_params(self.params)
 
     @property
     def loss_fn(self) -> Callable[..., tuple[Array, PyTree]]:
         return self.loss
+
+    @property
+    def start_training_after(self) -> int | None:
+        return self.learner_config.start_training_after
 
     @property
     def mesh(self) -> jax.sharding.Mesh:

@@ -269,7 +269,8 @@ class AsyncTrainerWorker(BaseTrainer):
         with stax.Tracker(trace=trace_path):
             batch = self.global_batch(local_batch)
             for learner in self.learners:
-                metrics |= learner.step(batch)
+                if learner.is_training(self.global_step):
+                    metrics |= learner.step(batch)
             # we have to sync weights so might as well block to get true step time
             jax.tree.map(lambda x: x.block_until_ready(), ([learner.save_tree() for learner in self.learners], metrics))
 

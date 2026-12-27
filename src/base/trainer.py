@@ -50,6 +50,10 @@ class BaseTrainer(Worker):
         optimizer_cfg = learner_cfg.optimizer_config
         self.validate_lr_config(f"{name}.optimizer_config.lr_config", optimizer_cfg.lr_config)
         check(
+            learner_cfg.start_training_after is None or 0 <= learner_cfg.start_training_after < self.config.num_steps,
+            f"{name}: start_training_after must be in [0, num_steps) if set",
+        )
+        check(
             optimizer_cfg.name in ["adam", "adamw", "sgd"],
             f"{name}: unsupported optimizer {optimizer_cfg.name}",
         )
