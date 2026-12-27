@@ -1,14 +1,29 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ "${1:-}" != gs://* ]]; then
-    echo "usage: $(basename "$0") gs://<bucket>/<path>" >&2
+if [[ $# -eq 0 ]]; then
+    echo "usage: $(basename "$0") gs://<bucket>/<path> [gs://<bucket>/<path> ...]" >&2
     exit 1
 fi
 
-SRC="${1%/}"
-DEST="./profile/${SRC#gs://*/}"
+DESTS=()
+for arg in "$@"; do
+    if [[ "$arg" != gs://* ]]; then
+        echo "not a gs:// path: $arg" >&2
+        exit 1
+    fi
+    SRC="${arg%/}"
+    DEST="./profile/${SRC#gs://*/}"
+    mkdir -p "$DEST"
+    gcloud storage cp -r "$SRC/*" "$DEST"
+    DESTS+=("$DEST")
+done
 
-mkdir -p "$DEST"
-gcloud storage cp -r "$SRC/*" "$DEST"
-uvx --from tensorboard --with tensorboard-plugin-profile tensorboard --logdir "$DEST"
+LOGDIR="${DESTS[0]}"
+for DEST in "${DESTS[@]:1}"; do
+    while [[ "$DEST/" != "$LOGDIR/"* ]]; do
+        LOGDIR="$(dirname "$LOGDIR")"
+    done
+done
+
+uvx --from tensorboard --with tensorboard-plugin-profile tensorboard --logdir "$LOGDIR"
