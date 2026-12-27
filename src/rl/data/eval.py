@@ -25,14 +25,18 @@ def pass_at_k(n: int, c: int, k: int) -> float:
 
 
 def eval_metrics(scored: list[ScoredRollout], group_size: int, pass_k: list[int]) -> dict[str, float]:
-    rewards = np.stack([s.rewards for s in scored])
+    rewards = np.stack([s.rewards for s in scored])  # [P,G]
     iterations = [i for s in scored for i in s.rollout.weight_iteration]
     n_correct = (rewards > 0).sum(axis=1)
     n_unparsable = sum(score.status == ScoreStatus.UNPARSABLE for s in scored for score in s.scores)
     n_judged = sum(score.status == ScoreStatus.JUDGED for s in scored for score in s.scores)
 
+    sample_var = rewards.var(axis=1, ddof=1).mean().item() if group_size > 1 else 0.0
+
     metrics = {
         f"avg@{group_size}": rewards.mean().item(),
+        f"var@{group_size}": sample_var,
+        f"avg@{group_size}_stderr": float(np.sqrt(sample_var / rewards.size)),
         "num_unparsable": n_unparsable / rewards.size,
         "num_judged": n_judged / rewards.size,
         "n_prompts": float(len(scored)),

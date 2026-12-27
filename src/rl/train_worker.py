@@ -369,6 +369,7 @@ class AsyncTrainerWorker(BaseTrainer):
 
     @property
     def should_eval(self) -> bool:
-        return self.global_step % self.config.eval_config.eval_every_n_steps == 0 and (
-            self.global_step > 0 or self.config.eval_config.eval_on_step_0
-        )
+        return (
+            self.global_step % self.config.eval_config.eval_every_n_steps == 0
+            and (self.global_step > 0 or self.config.eval_config.eval_on_step_0)
+        ) or self.global_step == self.total_steps - 1
