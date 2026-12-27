@@ -125,19 +125,6 @@ class Model(HFModelBase):
     def save_hf(self, path: str, params: PyTree) -> None:
         self.model.save_to_hf(path, params, self.config.hf_model_name)
 
-    def __call__(
-        self,
-        params: PyTree,
-        *,
-        x: Array,
-        sequence_lens: Array,
-        kv_cache: KVCache | None = None,
-        apply_lm_head: bool = True,
-    ) -> tuple[Array, KVCache]:
-        logits, cache = self.model.apply(params, x, sequence_lens, kv_cache, apply_lm_head)
-
-        return logits, cache  # type: ignore
-
     def hidden_states(self, params: PyTree, tokens: Array, seq_lens: Array) -> Array:
         """
         Final hidden states of the model, before the lm head.
@@ -177,6 +164,19 @@ class Model(HFModelBase):
         assert self.is_value_model, "value model is needed for values"
         values, _ = self.model.apply({"params": params}, x=tokens, sequence_lens=seq_lens, kv_cache=None)
         return values[:, :-1]
+
+    def __call__(
+        self,
+        params: PyTree,
+        *,
+        x: Array,
+        sequence_lens: Array,
+        kv_cache: KVCache | None = None,
+        apply_lm_head: bool = True,
+    ) -> tuple[Array, KVCache]:
+        logits, cache = self.model.apply(params, x, sequence_lens, kv_cache, apply_lm_head)
+
+        return logits, cache  # type: ignore
 
     def apply(
         self,

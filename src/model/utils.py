@@ -114,8 +114,8 @@ def load_leaf(path, param, index: dict[tuple[str, ...], list[tuple[str, str]]]):
 
     def cb(idx):
         if stacked:
-            # TODO: if pipeline is added (layers are sharded, idx[0] != None) then have to index the layers
-            # on this device/host
+            # NOTE: if pipeline is added (layers are sharded, idx[0] != None)
+            # then have to index the layers on this device/host
             return np.stack([read(f, k, idx[1:]) for f, k in keys], axis=0)
         file, hf_key = keys[0]
         return read(file, hf_key, idx)
