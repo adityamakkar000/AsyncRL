@@ -15,3 +15,7 @@ class BaseLoss(abc.ABC):
     @abc.abstractmethod
     def compute_normalization(self) -> Callable[[int | Array, PyTree], int | Array]:
         raise NotImplementedError()
+
+    @property
+    def compute_epilogue(self) -> Callable[[dict[str, Array]], dict[str, Array]] | None:
+        return None

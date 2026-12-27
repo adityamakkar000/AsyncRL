@@ -118,16 +118,40 @@ class MSEValueLoss(BaseLoss):
         assert batch.values is not None, "the value loss needs values on the batch from Critic.augment"
         returns = compute_gae(batch.rewards, batch.values, batch.token_mask, self.gamma, self.lam) + batch.values
         mask = batch.token_mask
-        loss = jnp.sum(0.5 * (values - returns) ** 2 * mask)
+        residuals = returns - values
+        loss = jnp.sum(0.5 * residuals**2 * mask)
         return loss, {
             "loss": loss,
             "value_mean": jnp.sum(values * mask),
             "return_mean": jnp.sum(returns * mask),
+            "return_sq_mean": jnp.sum(returns**2 * mask),
+            "residual_mean": jnp.sum(residuals * mask),
+            "residual_sq_mean": jnp.sum(residuals**2 * mask),
         }
+
+    def epilogue(self, metrics: dict[str, Array]) -> dict[str, Array]:
+        metrics["explained_variance"] = self.explained_variance(
+            return_mean=metrics["return_mean"],
+            return_sq_mean=metrics.pop("return_sq_mean"),
+            residual_mean=metrics.pop("residual_mean"),
+            residual_sq_mean=metrics.pop("residual_sq_mean"),
+        )
+        return metrics
+
+    def explained_variance(
+        self, return_mean: Array, return_sq_mean: Array, residual_mean: Array, residual_sq_mean: Array
+    ) -> Array:
+        return_var = return_sq_mean - return_mean**2
+        residual_var = residual_sq_mean - residual_mean**2
+        return 1 - residual_var / jnp.maximum(return_var, 1e-8)
 
     @property
     def compute_normalization(self) -> Callable[[int | Array, PyTree], int | Array]:
         return lambda denom, batch: denom + jnp.sum(batch.token_mask)
+
+    @property
+    def compute_epilogue(self) -> Callable[[dict[str, Array]], dict[str, Array]] | None:
+        return self.epilogue
 
 
 class CISPOLoss(LossFunction):

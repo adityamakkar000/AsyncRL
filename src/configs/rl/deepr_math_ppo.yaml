@@ -34,5 +34,6 @@ critic_config:
 metrics_to_log:
   - "train/actor/loss"
   - "train/critic/loss"
+  - "train/critic/explained_variance"
   - "train/mean_reward"
   - "train/num_unparsable"

@@ -50,6 +50,7 @@ class Learner(abc.ABC):
             reduce_fn=self.loss.compute_normalization,
             val_steps=1,
             train_jit_kwargs={"donate_argnums": (1,)},
+            epilogue=self.loss.compute_epilogue,
         )
         self.augment_fn = stax.get_predict_fn(
             self.augment,
