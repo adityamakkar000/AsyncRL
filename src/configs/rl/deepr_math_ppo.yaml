@@ -1,0 +1,38 @@
+defaults:
+  - deepr_math
+  - model_config@critic_config.model_config: qwen_0.6b_base
+  - loss_config@critic_config.loss_config: mse_value
+  - _self_
+  - override model_config@actor_config.model_config: qwen_0.6b_base
+  - override loss_config@actor_config.loss_config: ppo_adaptive
+
+group_size: 1
+
+inference_config:
+  prefill_batch_size: ${inference_config.max_decode_batch_size}
+
+critic_config:
+  model_config:
+    model_args:
+      _target_: src.model.models.qwen_3.Qwen3Value
+  optimizer_config:
+    name: "adamw"
+    kwargs:
+      b1: 0.9
+      b2: 0.999
+      weight_decay: 0.01
+      eps: 1e-8
+      mu_dtype: float32
+    grad_clip: 1.0
+    lr_config:
+      learning_rate_init: 0.0
+      learning_rate_peak: 5e-6
+      learning_rate_end: 5e-6
+      warmup_steps: 10
+      decay_steps: 0.95
+
+metrics_to_log:
+  - "train/actor/loss"
+  - "train/critic/loss"
+  - "train/mean_reward"
+  - "train/num_unparsable"

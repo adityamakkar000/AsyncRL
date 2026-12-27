@@ -1,7 +1,7 @@
 defaults:
   - base 
   - model_config@actor_config.model_config: llama_3.1_8b_instruct
-  - loss_config@actor_config.loss_config: miscispo
+  - loss_config@actor_config.loss_config: cispo
   - train_envs/math@train_envs.math: [dapo]
   - eval_config: math_val
   - inference_config: debug

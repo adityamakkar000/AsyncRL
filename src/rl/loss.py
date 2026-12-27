@@ -55,7 +55,7 @@ class LossFunction(BaseLoss):
         return lambda denom, batch: denom + jnp.sum(batch.token_mask)
 
 
-def compute_gae(rewards: Array, values: Array, token_mask: Array, gamma: float, lam: float) -> Array:
+def compute_gae(rewards: Array, values: Array, token_mask: Array, gamma: float, lam: Array | float) -> Array:
     """
     Args:
         rewards: [B] scalar reward per sequence.
@@ -74,13 +74,13 @@ def compute_gae(rewards: Array, values: Array, token_mask: Array, gamma: float, 
     deltas = mask * (1 - next_mask) * rewards[:, None] + gamma * next_values - values
 
     def step(gae, x):
-        delta, cont = x
-        gae = delta + gamma * lam * cont * gae
+        delta, cont = x  # [B,]
+        gae = delta + gamma * lam * cont * gae  # [B,]
         return gae, gae
 
     _, advantages = jax.lax.scan(
         step, jnp.zeros_like(rewards, dtype=values.dtype), (deltas.T, next_mask.T), reverse=True
-    )  # [T x B]
+    )  # None, [T-1, B]
     return advantages.T * mask
 
 
@@ -108,7 +108,9 @@ class MSEValueLoss(BaseLoss):
                 raise ValueError(f"Unknown value bound: {self.bound}")
 
     def predict(self, model: Model, params: PyTree, batch: RLBatch) -> Array:
-        return self.transform_values(model.get_values(params, batch.tokens, batch.seq_lens))
+        raw_values = model.get_values(params, batch.tokens, batch.seq_lens)
+        values = self.transform_values(raw_values)
+        return values
 
     def __call__(self, model: Model, params: PyTree, batch: RLBatch, train: bool = True) -> tuple[Array, PyTree]:
         values = self.predict(model, params, batch)
@@ -172,10 +174,10 @@ class MISCispo(LossFunction):
 
     def compute_loss(self, x_logprobs: Array, advantages: Array, batch: RLBatch) -> tuple[Array, dict[str, Array]]:
         ratio = jnp.exp(x_logprobs - batch.reference_model_logprobs)
-        weight = jax.lax.stop_gradient(jnp.clip(ratio, self.epsilon_low, self.epsilon_high))
+        masked = (ratio < self.epsilon_low) | (ratio > self.epsilon_high)
+        weight = jax.lax.stop_gradient(jnp.where(masked, 0.0, ratio))
         token_loss = jnp.sum(weight * advantages[:, None] * x_logprobs * batch.token_mask)
-        clipped = (ratio < self.epsilon_low) | (ratio > self.epsilon_high)
-        return token_loss, {"clip_frac": jnp.sum(clipped * batch.token_mask)}
+        return token_loss, {"clip_frac": jnp.sum(masked * batch.token_mask)}
 
 
 class RLOOLoss(LossFunction):
@@ -207,6 +209,32 @@ class PPOLoss(LossFunction):
     def compute_advantage(self, batch: RLBatch) -> Array:
         assert batch.values is not None, "PPO needs values on the batch from Critic.augment, set critic_config"
         return compute_gae(batch.rewards, batch.values, batch.token_mask, self.gamma, self.lam)
+
+    def compute_loss(self, x_logprobs: Array, advantages: Array, batch: RLBatch) -> tuple[Array, dict[str, Array]]:
+        mask = batch.token_mask
+        ratio = jnp.exp(x_logprobs - batch.reference_model_logprobs)
+        clipped_ratio = jnp.clip(ratio, 1 - self.epsilon_low, 1 + self.epsilon_high)
+        objective = jnp.minimum(advantages * clipped_ratio, advantages * ratio)
+        clipped = (ratio < 1 - self.epsilon_low) | (ratio > 1 + self.epsilon_high)
+        return jnp.sum(objective * mask), {
+            "clip_frac": jnp.sum(clipped * mask),
+            "advantage_mean": jnp.sum(advantages * mask),
+        }
+
+
+class PPOAdaptiveLoss(LossFunction):
+    """PPO with length-adaptive GAE: lambda = 1 - 1 / (alpha * response length)."""
+
+    def __init__(self, epsilon_low: float = 0.2, epsilon_high: float = 0.2, gamma: float = 1.0, alpha: float = 1.5):
+        self.epsilon_low = epsilon_low
+        self.epsilon_high = epsilon_high
+        self.gamma = gamma
+        self.alpha = alpha
+
+    def compute_advantage(self, batch: RLBatch) -> Array:
+        assert batch.values is not None, "PPO needs values on the batch from Critic.augment, set critic_config"
+        lam = 1 - 1 / (self.alpha * jnp.maximum(batch.token_mask.sum(axis=1), 1))
+        return compute_gae(batch.rewards, batch.values, batch.token_mask, self.gamma, lam)
 
     def compute_loss(self, x_logprobs: Array, advantages: Array, batch: RLBatch) -> tuple[Array, dict[str, Array]]:
         mask = batch.token_mask

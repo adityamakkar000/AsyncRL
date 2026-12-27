@@ -81,6 +81,11 @@ class AsyncTrainerWorker(BaseTrainer):
             cfg.train_batch_size % cfg.group_size == 0,
             f"Batch size must be divisible by group size for proper batching in inference, got {cfg.train_batch_size} batch size and {cfg.group_size} group size.",
         )
+        inference_config = cfg.inference_config
+        check(
+            inference_config.prefill_batch_size * cfg.group_size >= inference_config.max_decode_batch_size,
+            f"prefill_batch_size * group_size must fill the decode batch, got {inference_config.prefill_batch_size} prefill batch size, {cfg.group_size} group size, and {inference_config.max_decode_batch_size} max decode batch size.",
+        )
         fused_chunk_size = cfg.actor_config.model_config.fused_chunk_size
         if fused_chunk_size is not None:
             flat_tokens = (cfg.train_batch_size // cfg.grad_accum_steps) * cfg.inference_config.max_seq_len

@@ -1,7 +1,7 @@
 defaults:
   - base 
   - model_config@actor_config.model_config: qwen_1.7b_base
-  - loss_config@actor_config.loss_config: miscispo
+  - loss_config@actor_config.loss_config: cispo
   - train_envs/math@train_envs.math: [deepr_filtered]
   - eval_config: deepr_val
   - inference_config: debug
@@ -11,7 +11,7 @@ train_batch_size: 512
 
 grad_accum_steps: 8
 seed: 123
-num_steps: 10000
+num_steps: 700
 
 group_size: 16
 
@@ -22,7 +22,7 @@ actor_config:
     name: "adamw"
     kwargs:
       b1: 0.9
-      b2: 0.95
+      b2: 0.999
       weight_decay: 0.01
       eps: 1e-8
       mu_dtype: float32
@@ -30,9 +30,9 @@ actor_config:
     lr_config:
       learning_rate_init: 0.0
       learning_rate_peak: 1e-6
-      learning_rate_end: 1e-7
-      warmup_steps: 0.01
-      decay_steps: 0.95
+      learning_rate_end: 1e-6
+      warmup_steps: 50
+      decay_steps: 0.9
 
 checkpoint_interval: 50
 max_checkpoints_to_keep: 1
