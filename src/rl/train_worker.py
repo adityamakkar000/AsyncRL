@@ -358,12 +358,14 @@ class AsyncTrainerWorker(BaseTrainer):
     def finish(self):
         self.data_worker.cleanup()
         self.eval_worker.cleanup()
-        if self.worker_rank == 0:
-            for _ in range(self.async_options.inference_workers):
-                self.async_options.queues.weight_sync_queue.put("stop")
         if self.checkpointer:
             self.log_info("[checkpointer] saving final checkpointing...")
             self.block_checkpointer()
+        if self.writer is not None:
+            self.writer.finish()
+        if self.worker_rank == 0:
+            for _ in range(self.async_options.inference_workers):
+                self.async_options.queues.weight_sync_queue.put("stop")
 
     @property
     def learners(self) -> list[Learner]:
