@@ -6150,7 +6150,7 @@ wheels = [
 [[package]]
 name = "stax"
 version = "0.2.0"
-source = { git = "https://github.com/adityamakkar000/stax.git#39d3fcbc83facd690a0c5eca3cc2364e8fe22c20" }
+source = { git = "https://github.com/adityamakkar000/stax.git#4694e73216209ba151f7ca27e62b614901f251cc" }
 dependencies = [
     { name = "einops" },
     { name = "etils", extra = ["epath"] },
