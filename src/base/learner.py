@@ -1,5 +1,6 @@
 import abc
 from collections.abc import Callable
+from functools import partial
 
 import jax
 import optax
@@ -35,22 +36,26 @@ class Learner(abc.ABC):
 
         self.params: PyTree | None = None
         self.opt_state: PyTree | None = None
+        self.ema: PyTree | None = None
 
         self.shardings = stax.get_sharding(
             mesh, self.sharding_config(self.model.init_abstract_state(jax.random.PRNGKey(0), self.tx))
         )
+        self.ema_sharding = jax.tree.map(lambda s: s.with_memory_kind("pinned_host"), self.shardings.param_sharding)
         self.step_fn, _ = get_steps_fn(
             self.loss_fn,
             self.model,
             self.tx,
             self.shardings,
-            data_shardings=data_shardings,
             has_aux=True,
             grad_steps=self.config.grad_accum_steps,
             reduce_fn=self.loss.compute_normalization,
             val_steps=1,
-            train_jit_kwargs={"donate_argnums": (1,)},
-            epilogue=self.loss.compute_epilogue,
+            train_jit_kwargs={"donate_argnums": (1,), "donate_argnames": ("ema",)},
+            epilogue=partial(self.loss.epilogue, ema_alpha=self.ema_alpha, ema_sharding=self.ema_sharding)
+            if self.use_ema
+            else self.loss.epilogue,
+            train_out_shardings={"ema": self.ema_sharding} if self.use_ema else {},
         )
         self.augment_fn = stax.get_predict_fn(
             self.augment,
@@ -101,33 +106,43 @@ class Learner(abc.ABC):
     def init(self, key: Array) -> None:
         state = self.model.init_state(key, self.shardings, self.tx)
         self.params, self.opt_state = state["params"], state["opt_state"]
+        if self.use_ema:
+            self.ema = jax.device_put(self.params, self.ema_sharding)
 
     def abstract_tree(self) -> PyTree:
-        return jax.tree.map(
-            lambda x, s: jax.ShapeDtypeStruct(x.shape, x.dtype, sharding=s),
-            self.model.init_abstract_state(jax.random.PRNGKey(0), self.tx),
-            {"params": self.shardings.param_sharding, "opt_state": self.shardings.opt_state_sharding},
-        )
+        state = self.model.init_abstract_state(jax.random.PRNGKey(0), self.tx)
+        shardings = {"params": self.shardings.param_sharding, "opt_state": self.shardings.opt_state_sharding}
+        if self.use_ema:
+            state, shardings = {**state, "ema": state["params"]}, {**shardings, "ema": self.shardings.param_sharding}
+        return jax.tree.map(lambda x, s: jax.ShapeDtypeStruct(x.shape, x.dtype, sharding=s), state, shardings)
 
     def save_tree(self) -> PyTree:
-        return {"params": self.params, "opt_state": self.opt_state}
+        tree = {"params": self.params, "opt_state": self.opt_state}
+        if self.ema is not None:
+            tree["ema"] = jax.device_put(self.ema, self.shardings.param_sharding)
+        return tree
 
     def restore(self, tree: PyTree) -> None:
         self.params, self.opt_state = tree["params"], tree["opt_state"]
+        if self.use_ema:
+            self.ema = jax.device_put(tree["ema"], self.ema_sharding)
 
     def augment(self, model: Model, params: PyTree, batch: PyTree) -> PyTree:
         return batch
 
     def augment_batch(self, batch: PyTree) -> PyTree:
-        return self.augment_fn(self.params, batch)
+        params = self.params if self.ema is None else jax.device_put(self.ema, self.shardings.param_sharding)
+        return self.augment_fn(params, batch)
 
     def step(self, batch: PyTree) -> dict[str, Array]:
-        out = self.step_fn(self.params, self.opt_state, batch)
+        out = self.step_fn(self.params, self.opt_state, batch, ema=self.ema)
         self.params, self.opt_state = out["params"], out["opt_state"]
+        if self.ema is not None:
+            self.ema = out["ema"]
         return {f"{self.learner_id}/{k}": v for k, v in out["metrics"].items()}
 
     def compile(self, batch: PyTree) -> None:
-        self.step_fn.lower(self.params, self.opt_state, batch).compile()  # type: ignore
+        self.step_fn.lower(self.params, self.opt_state, batch, ema=self.ema).compile()  # type: ignore
 
     def metrics(self) -> dict[str, Array]:
         assert self.opt_state is not None, "Optimizer state not initialized."
@@ -154,3 +169,11 @@ class Learner(abc.ABC):
     @property
     def mesh(self) -> jax.sharding.Mesh:
         return self.shardings.mesh
+
+    @property
+    def use_ema(self) -> bool:
+        return self.ema_alpha is not None
+
+    @property
+    def ema_alpha(self) -> float | None:
+        return self.learner_config.ema_config.alpha

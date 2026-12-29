@@ -40,11 +40,17 @@ class OptimizerConfig:
 
 
 @dataclass
+class EMAConfig:
+    alpha: float | None = None
+
+
+@dataclass
 class LearnerConfig:
     model_config: ModelConfig = MISSING
     optimizer_config: OptimizerConfig = field(default_factory=OptimizerConfig)
     loss_config: dict[str, Any] = MISSING
     start_training_after: int | None = None
+    ema_config: EMAConfig = field(default_factory=EMAConfig)
 
 
 @dataclass

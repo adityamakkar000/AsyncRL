@@ -1,5 +1,6 @@
 import abc
 from collections.abc import Callable
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -10,6 +11,10 @@ from src.model import Model
 from ..base.loss import BaseLoss
 from ..base.utils import check
 from .data import RLBatch
+
+
+def ema_fn(x: Array, y: Array, alpha: float) -> Array:
+    return (alpha * x + (1 - alpha) * y).astype(x.dtype)
 
 
 def policy_metrics(x_logprobs: Array, batch: RLBatch) -> dict[str, Array]:
@@ -39,7 +44,9 @@ class LossFunction(BaseLoss):
         """
         raise NotImplementedError()
 
-    def __call__(self, model: Model, params: PyTree, batch: RLBatch, train: bool = True) -> tuple[Array, PyTree]:
+    def __call__(
+        self, model: Model, params: PyTree, batch: RLBatch, train: bool = True, **loss_kwargs: Any
+    ) -> tuple[Array, PyTree]:
         x_logprobs = model.get_logprobs(params, batch.tokens, batch.seq_lens)
         batch = batch.shift_by_one()
 
@@ -112,7 +119,9 @@ class MSEValueLoss(BaseLoss):
         values = self.transform_values(raw_values)
         return values
 
-    def __call__(self, model: Model, params: PyTree, batch: RLBatch, train: bool = True) -> tuple[Array, PyTree]:
+    def __call__(
+        self, model: Model, params: PyTree, batch: RLBatch, train: bool = True, **loss_kwargs: Any
+    ) -> tuple[Array, PyTree]:
         values = self.predict(model, params, batch)
         batch = batch.shift_by_one()
         assert batch.values is not None, "the value loss needs values on the batch from Critic.augment"
@@ -129,14 +138,32 @@ class MSEValueLoss(BaseLoss):
             "residual_sq_mean": jnp.sum(residuals**2 * mask),
         }
 
-    def epilogue(self, metrics: dict[str, Array]) -> dict[str, Array]:
+    def epilogue(
+        self,
+        metrics: dict[str, Array],
+        params: PyTree,
+        opt_state: PyTree,
+        ema: PyTree | None = None,
+        ema_alpha: float | None = None,
+        ema_sharding: PyTree | None = None,
+        **loss_kwargs: Any,
+    ) -> dict[str, Any]:
+        if ema is not None:
+            assert ema_alpha is not None and ema_sharding is not None, "ema needs ema_alpha and ema_sharding"
+            ema = jax.tree.map(
+                lambda e, p, s: ema_fn(jax.device_put(e, s.with_memory_kind("device")), p, ema_alpha),
+                ema,
+                params,
+                ema_sharding,
+            )
         metrics["explained_variance"] = self.explained_variance(
             return_mean=metrics["return_mean"],
             return_sq_mean=metrics.pop("return_sq_mean"),
             residual_mean=metrics.pop("residual_mean"),
             residual_sq_mean=metrics.pop("residual_sq_mean"),
         )
-        return metrics
+        out = {"metrics": metrics, "params": params, "opt_state": opt_state}
+        return out if ema is None else {**out, "ema": ema}
 
     def explained_variance(
         self, return_mean: Array, return_sq_mean: Array, residual_mean: Array, residual_sq_mean: Array
@@ -148,10 +175,6 @@ class MSEValueLoss(BaseLoss):
     @property
     def compute_normalization(self) -> Callable[[int | Array, PyTree], int | Array]:
         return lambda denom, batch: denom + jnp.sum(batch.token_mask)
-
-    @property
-    def compute_epilogue(self) -> Callable[[dict[str, Array]], dict[str, Array]] | None:
-        return self.epilogue
 
 
 class CISPOLoss(LossFunction):

@@ -145,8 +145,7 @@ class BaseModel(abc.ABC, nn.Module):
             params[f"Block_{i}"] = jax.tree.map(lambda p, i=i: p[i], stacked)
         save_to_hf(path, params, model_name, self.reverse_hf_mapping)
 
-    @staticmethod
-    def weight_shard_fn(path: str, param: Array) -> ModelSharding:
+    def weight_shard_fn(self, path: str, param: Array) -> ModelSharding:
         if param.ndim < 2:
             return ModelSharding(None, None)
         if re.search(r"\['Block'\]", path):
