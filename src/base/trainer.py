@@ -126,7 +126,7 @@ class BaseTrainer(Worker):
         self.writer = writer
 
     @partial(setup, component="train state")
-    def init_train_state(self):
+    def _setup_train_state(self):
         if self.resumed:
             self.log_info("Checkpoint found, skipping parameter initialization.")
             self.restore_save_tree()

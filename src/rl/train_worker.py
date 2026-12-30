@@ -57,7 +57,7 @@ class AsyncTrainerWorker(BaseTrainer):
             self._setup_checkpointer()
             self._setup_replicate_params()
             self._setup_dataset()
-            self.init_train_state()
+            self._setup_train_state()
             self._setup_writer()
 
             if not self.resumed:
