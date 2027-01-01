@@ -3,7 +3,7 @@ import os
 import queue
 import threading
 import time
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from typing import Any
 
 from src.data import Environment, Score
@@ -32,15 +32,20 @@ class Scorer:
         self.executor = ProcessPoolExecutor(
             n_processes, mp_context=mp.get_context("spawn"), initializer=exit_with_parent, initargs=(os.getpid(),)
         )
-        self.pending: queue.Queue[tuple[InferenceRollout, Future[list[Score]]]] = queue.Queue(max_pending)
+        self.done: queue.Queue[ScoredRollout] = queue.Queue()
+        self.slots = threading.BoundedSemaphore(max_pending) if max_pending > 0 else None
 
     def submit(self, env: Environment, rollout: InferenceRollout) -> None:
+        if self.slots is not None:
+            self.slots.acquire()
         future = self.executor.submit(grade, env, env.problems[rollout.sample.id], rollout.rollout_strs)
-        self.pending.put((rollout, future))
+        future.add_done_callback(lambda f: self.done.put(ScoredRollout(rollout, f.result())))
 
     def get(self) -> ScoredRollout:
-        rollout, future = self.pending.get()
-        return ScoredRollout(rollout, future.result())
+        scored = self.done.get()
+        if self.slots is not None:
+            self.slots.release()
+        return scored
 
     def close(self) -> None:
         self.executor.shutdown(wait=False, cancel_futures=True)
